@@ -1,0 +1,30 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+!env/*.tfvars
+tfplan
+tfplan.txt
+crash.log
+
+# Ansible
+*.retry
+.vault_pass*
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Editors & OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Local files
+/Steps*
