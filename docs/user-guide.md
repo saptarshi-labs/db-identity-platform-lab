@@ -72,7 +72,7 @@ It asks for:
 - a storage account name: lowercase letters and digits only, 3 to 24
   characters, not used by anyone else in Azure
 
-Note down the storage account name. It is needed later.
+The script also creates the file terraform\stacks\network\backend.hcl with these settings.
 
 ### 4.2 If it fails at the container step
 

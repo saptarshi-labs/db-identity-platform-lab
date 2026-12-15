@@ -3,3 +3,8 @@
 
 # Windows files
 *.ps1 text eol=crlf
+
+# Terraform files
+*.tf text eol=if
+*.tfvars text eol=if
+*.hcl text eol=if

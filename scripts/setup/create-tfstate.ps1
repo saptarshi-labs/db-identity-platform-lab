@@ -36,3 +36,16 @@ Write-Host "  resource_group_name  = `"$rg`""
 Write-Host "  storage_account_name = `"$sc_name`""
 Write-Host "  container_name       = `"$container`""
 Write-Host "  use_azuread_auth     = true"
+
+# Write the backend settings for the network stack
+$backendFile = "$PSScriptRoot\..\..\terraform\stacks\network\backend.hcl"
+@"
+resource_group_name  = "$rg"
+storage_account_name = "$account"
+container_name       = "$container"
+key                  = "network.tfstate"
+use_azuread_auth     = true
+"@ | Set-Content -Path $backendFile
+
+Write-Host ""
+Write-Host "Backend settings written to terraform\stacks\network\backend.hcl"

@@ -1,0 +1,7 @@
+# Copy this file to terraform.tfvars and replace <...> with your own value.
+
+# Public IP address of your laptop, without /32. Only this IP can reach the Pipeline VM over SSH.
+# To find it, run in PowerShell: Invoke-RestMethod https://api.ipify.org
+# If your IP changes, update it here and run terraform plan and apply again.
+
+admin_source_ip = "<your public IP>"

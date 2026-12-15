@@ -1,0 +1,35 @@
+# Copy this file to network.tfvars and replace every <...> with your own value.
+
+# Short word used prefix of every resource name. Lowercase letters only, 3 to 6 characters.
+name_prefix = "<prefix>"
+
+# Azure region where the project resource group is created. Usually the same as the main region.
+resource_group_location = "<azure region>"
+
+# Labels added to every resource.
+tags = {
+  project = "<project name>"
+  env     = "network"
+}
+
+# Where the access rule for local laptop IP goes.
+admin_access = {
+  region   = "<region code from the regions block below>"
+  subnet   = "<subnet name in that region, where the Pipeline VM will sit>"
+  ports    = ["<port number>"]   # 22 for SSH
+  priority = <number>            # 100 to 4096, lower is checked first
+}
+
+# One block per region. The block name is a short region code of your choice.
+# The main region needs availability zones. Every region needs enough vCPU quota.
+regions = {
+  <region code> = {
+    location            = "<azure region>"
+    address_space       = "<private address range for the whole network, for example x.x.0.0/16>"
+    nat_gateway_enabled = <true or false>   # true gives the subnets internet access, billed hourly
+    subnets = {
+      # One line per subnet. Each range must fit inside address_space above.
+      <subnet name> = { address_prefix = "<subnet range, for example x.x.1.0/24>", inbound_rules = [] }
+    }
+  }
+}

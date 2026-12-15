@@ -1,0 +1,19 @@
+# Where Terraform keeps the state of this stack.
+# scripts\setup\create-tfstate.ps1 creates backend.hcl automatically.
+# To use a storage account you already have instead, copy this file to backend.hcl and replace every <...>.
+# Your Azure login needs the "Storage Blob Data Contributor" role on that storage account.
+
+# Resource group that holds the storage account
+resource_group_name = "<resource group name>"
+
+# Name of the storage account
+storage_account_name = "<storage account name>"
+
+# Container inside the storage account. It must already exist.
+container_name = "<container name>"
+
+# File name of this stack's state inside the container. Keep it as is.
+key = "network.tfstate"
+
+# Use your Azure login instead of a storage account key. Keep it as is.
+use_azuread_auth = true

@@ -2,9 +2,9 @@
 .terraform/
 *.tfstate
 *.tfstate.*
-*.tfvars
-!*.tfvars.example
-!env/*.tfvars
+terraform.tfvars
+network.tfvars
+backend.hcl
 tfplan
 tfplan.txt
 crash.log
