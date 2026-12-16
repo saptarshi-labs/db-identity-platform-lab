@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>db-identity-platform-lab: setup guide</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --text: #1d2228; --muted: #5d6670;
+    --border: #dde1e6; --code: #eef0f3; --accent: #2f6fde; --done: #1f9d55; --ph: #b4530a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15181c; --card: #1e2227; --text: #e6e8eb; --muted: #9aa3ad;
+      --border: #30363d; --code: #272c33; --accent: #6a9cf0; --done: #3cc07a; --ph: #f0a35e;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  header { position: sticky; top: 0; background: var(--card); border-bottom: 1px solid var(--border);
+           padding: 14px 20px; z-index: 1; }
+  .wrap { max-width: 820px; margin: 0 auto; }
+  h1 { font-size: 19px; margin: 0 0 8px; }
+  .bar-row { display: flex; align-items: center; gap: 12px; }
+  .bar { flex: 1; height: 10px; background: var(--code); border-radius: 5px; overflow: hidden; }
+  .fill { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  .fill.full { background: var(--done); }
+  #count { font-size: 13px; color: var(--muted); white-space: nowrap; }
+  button { font: inherit; font-size: 13px; cursor: pointer; border: 1px solid var(--border);
+           background: var(--card); color: var(--text); border-radius: 6px; padding: 3px 10px; }
+  main { padding: 10px 20px 40px; }
+  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
+       margin: 26px 0 8px; }
+  .step { background: var(--card); border: 1px solid var(--border); border-radius: 8px;
+          margin-bottom: 10px; }
+  .head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; cursor: pointer; }
+  .head input { width: 18px; height: 18px; accent-color: var(--done); cursor: pointer; }
+  .head .title { font-weight: 600; }
+  .body { padding: 0 14px 12px 42px; }
+  .step.done .head .title { color: var(--done); }
+  .step.done .body { display: none; }
+  .step.done.open .body { display: block; }
+  .body p { margin: 4px 0; }
+  .where { color: var(--muted); font-size: 13px; }
+  .cmd { display: flex; align-items: flex-start; gap: 8px; background: var(--code);
+         border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
+  .cmd code { flex: 1; font: 13px/1.5 Consolas, monospace; white-space: pre; overflow-x: auto; }
+  .ph { color: var(--ph); font-weight: 600; }
+  .note { font-size: 13px; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <h1>db-identity-platform-lab: setup guide</h1>
+    <div class="bar-row">
+      <div class="bar"><div class="fill" id="fill"></div></div>
+      <span id="count"></span>
+      <button id="reset">Reset</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <h2>Setup</h2>
+
+  <div class="step" data-id="get-code">
+    <div class="head"><input type="checkbox"><span class="title">1. Get the code</span></div>
+    <div class="body">
+      <p class="where">PowerShell, in the folder where you want the project</p>
+      <div class="cmd"><code>git clone https://github.com/saptarshi-labs/db-identity-platform-lab.git
+cd db-identity-platform-lab</code><button class="copy">Copy</button></div>
+      <p class="note">Run all the commands in the next steps from this folder.</p>
+    </div>
+  </div>
+
+  <div class="step" data-id="workstation">
+    <div class="head"><input type="checkbox"><span class="title">2. Set up the workstation</span></div>
+    <div class="body">
+      <p>Creates or picks your SSH key, signs in to Azure and sets the subscription Terraform uses.</p>
+      <p class="where">PowerShell, project folder</p>
+      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\setup\setup-workstation.ps1</code><button class="copy">Copy</button></div>
+      <p class="note">New key: you choose the file name and whether to set a passphrase. Existing key: give the full path of its .pub file.</p>
+      <p class="note">When it finishes, open a new PowerShell window before running Terraform.</p>
+    </div>
+  </div>
+
+  <div class="step" data-id="tfstate">
+    <div class="head"><input type="checkbox"><span class="title">3. Create the Terraform state storage</span></div>
+    <div class="body">
+      <p>A place in Azure where Terraform keeps track of what it creates. Done only once.</p>
+      <p class="where">PowerShell, project folder</p>
+      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\setup\create-tfstate.ps1</code><button class="copy">Copy</button></div>
+      <p class="note">It asks for the Azure region and a storage account name (lowercase letters and digits, 3 to 24 characters, unique across Azure). It also creates terraform\stacks\network\backend.hcl.</p>
+      <p class="note">If it stops at the container step with an access error, wait two minutes and run:</p>
+      <div class="cmd"><code>az storage container create -n tfstate --account-name <span class="ph">&lt;your storage account&gt;</span> --auth-mode login -o none</code><button class="copy">Copy</button></div>
+      <p class="note">Using a storage account you already have? Copy terraform\stacks\network\backend.hcl.example to backend.hcl and fill it in instead.</p>
+    </div>
+  </div>
+
+  <div class="step" data-id="tfstate-check">
+    <div class="head"><input type="checkbox"><span class="title">4. Check the state storage</span></div>
+    <div class="body">
+      <p class="where">PowerShell, project folder</p>
+      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\setup\validate-tfstate.ps1</code><button class="copy">Copy</button></div>
+      <p class="note">Each check shows what is expected and what was found. They should match.</p>
+    </div>
+  </div>
+
+  <h2>Network</h2>
+
+  <div class="step" data-id="network">
+    <div class="head"><input type="checkbox"><span class="title">5. Build the network</span></div>
+    <div class="body">
+      <p>Creates the resource group, the networks in both regions, their firewalls and the link between them.</p>
+      <p class="where">PowerShell, network stack folder</p>
+      <div class="cmd"><code>cd terraform\stacks\network
+copy network.tfvars.example network.tfvars
+copy terraform.tfvars.example terraform.tfvars</code><button class="copy">Copy</button></div>
+      <p class="note">Fill in both files. network.tfvars holds the network design; terraform.tfvars holds your public IP, which you can find with:</p>
+      <div class="cmd"><code>Invoke-RestMethod https://api.ipify.org</code><button class="copy">Copy</button></div>
+      <div class="cmd"><code>terraform init -backend-config=backend.hcl
+terraform validate
+terraform plan -var-file=network.tfvars -out=tfplan
+terraform apply tfplan</code><button class="copy">Copy</button></div>
+      <p class="note">Read the plan before applying. Nothing is created until terraform apply.</p>
+      <p class="note">The NAT Gateway is billed for every hour it exists, even when no VM is running.</p>
+    </div>
+  </div>
+
+  <h2>Removing the lab</h2>
+
+  <div class="step" data-id="teardown">
+    <div class="head"><span class="title">Remove the state storage</span></div>
+    <div class="body">
+      <p>Only at the very end, after everything else in the lab has been deleted.</p>
+      <p class="where">PowerShell, project folder</p>
+      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\setup\delete-tfstate.ps1</code><button class="copy">Copy</button></div>
+      <p class="note">Type delete when asked. This cannot be undone.</p>
+    </div>
+  </div>
+
+</main>
+
+<script>
+  var key = "dipl-setup-guide";
+  var saved = {};
+  try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch (e) { saved = {}; }
+
+  var steps = document.querySelectorAll(".step");
+  var boxes = document.querySelectorAll(".step input[type=checkbox]");
+
+  function save() {
+    try { localStorage.setItem(key, JSON.stringify(saved)); } catch (e) {}
+  }
+
+  function update() {
+    var done = 0;
+    boxes.forEach(function (box) { if (box.checked) done++; });
+    var pct = Math.round(done / boxes.length * 100);
+    var fill = document.getElementById("fill");
+    fill.style.width = pct + "%";
+    fill.classList.toggle("full", pct === 100);
+    document.getElementById("count").textContent = done + " of " + boxes.length + " steps done (" + pct + "%)";
+  }
+
+  steps.forEach(function (step) {
+    var box = step.querySelector("input[type=checkbox]");
+    var head = step.querySelector(".head");
+    if (box) {
+      box.checked = !!saved[step.dataset.id];
+      step.classList.toggle("done", box.checked);
+      box.addEventListener("click", function (e) {
+        e.stopPropagation();
+        saved[step.dataset.id] = box.checked;
+        step.classList.toggle("done", box.checked);
+        step.classList.remove("open");
+        save();
+        update();
+      });
+    }
+    head.addEventListener("click", function () { step.classList.toggle("open"); });
+  });
+
+  document.querySelectorAll(".copy").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var text = btn.previousElementSibling.innerText;
+      navigator.clipboard.writeText(text).then(function () {
+        btn.textContent = "Copied";
+        setTimeout(function () { btn.textContent = "Copy"; }, 1200);
+      });
+    });
+  });
+
+  document.getElementById("reset").addEventListener("click", function () {
+    saved = {};
+    save();
+    steps.forEach(function (step) { step.classList.remove("done", "open"); });
+    boxes.forEach(function (box) { box.checked = false; });
+    update();
+  });
+
+  update();
+</script>
+
+</body>
+</html>
