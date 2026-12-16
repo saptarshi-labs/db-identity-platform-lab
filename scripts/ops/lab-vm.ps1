@@ -34,21 +34,45 @@ while ($true) {
     if ($choice -eq "2") {
         $tfvars = "$stackPath\terraform.tfvars"
         $newIp  = Invoke-RestMethod https://api.ipify.org
-        $oldIp  = (Select-String -Path $tfvars -Pattern '"(.+)"').Matches[0].Groups[1].Value
 
-        if ($newIp -eq $oldIp) {
-            Write-Host "Public IP unchanged ($newIp). Nothing to update."
+        Push-Location $stackPath
+        $rg = terraform output -raw resource_group_name 2>$null
+        if ($LASTEXITCODE -ne 0 -or -not $rg) {
+            Write-Host "Network is not built yet. Nothing to update." -ForegroundColor Yellow
+            Pop-Location
             continue
         }
 
-        Write-Host "Public IP changed from $oldIp to $newIp. Updating the access rule."
-        Set-Content -Path $tfvars -Value "admin_source_ip = `"$newIp`""
+        $ruleIp = az network nsg list -g $rg --query "[].securityRules[?name=='admin-access'].sourceAddressPrefix[]" -o tsv
+        $ruleIp = "$ruleIp" -replace "/32", ""
 
-        $env:ARM_SUBSCRIPTION_ID = (az account show --query id -o tsv)
-        Push-Location $stackPath
-        terraform plan -var-file=network.tfvars -out=tfplan
+        if ($newIp -eq $ruleIp) {
+            Set-Content -Path $tfvars -Value "admin_source_ip = `"$newIp`""
+            Write-Host "Public IP unchanged ($newIp). Nothing to update."
+            Pop-Location
+            continue
+        }
+
+        Write-Host "Public IP changed from $ruleIp to $newIp. Updating the access rule."
+        terraform plan "-var-file=network.tfvars" "-var=admin_source_ip=$newIp" "-out=tfplan"
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Plan failed. Nothing changed." -ForegroundColor Red
+            Pop-Location
+            continue
+        }
+
         $ok = Read-Host "Apply this plan? (y/n)"
-        if ($ok -eq "y") { terraform apply tfplan }
+        if ($ok -eq "y" -or $ok -eq "yes") {
+            terraform apply tfplan
+            if ($LASTEXITCODE -eq 0) {
+                Set-Content -Path $tfvars -Value "admin_source_ip = `"$newIp`""
+                Write-Host "Access rule and terraform.tfvars updated to $newIp." -ForegroundColor Green
+            } else {
+                Write-Host "Apply failed. terraform.tfvars not changed." -ForegroundColor Red
+            }
+        } else {
+            Write-Host "Apply skipped. Nothing changed."
+        }
         Pop-Location
         continue
     }

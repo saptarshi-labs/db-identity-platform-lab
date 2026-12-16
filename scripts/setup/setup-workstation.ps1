@@ -32,7 +32,20 @@ else {
 }
 Write-Host "Public key path saved to terraform\stacks\environments\terraform.tfvars"
 
-# 2. Azure sign-in
+# 2. Laptop public IP: allowed to connect to the lab (network stack)
+$myIp       = Invoke-RestMethod https://api.ipify.org
+$netTfvars  = "$PSScriptRoot\..\..\terraform\stacks\network\terraform.tfvars"
+$ipLine     = "admin_source_ip = `"$myIp`""
+if (Test-Path $netTfvars) {
+    $content = Get-Content $netTfvars | Where-Object { $_ -notmatch '^\s*admin_source_ip\s*=' }
+    Set-Content -Path $netTfvars -Value ($content + $ipLine)
+}
+else {
+    Set-Content -Path $netTfvars -Value $ipLine
+}
+Write-Host "Public IP $myIp saved to terraform\stacks\network\terraform.tfvars"
+
+# 3. Azure sign-in
 az account show -o none 2>$null
 if ($LASTEXITCODE -eq 0) {
     Write-Host "Already signed in to Azure."
@@ -41,7 +54,7 @@ else {
     az login -o none
 }
 
-# 3. Subscription
+# 4. Subscription
 Write-Host ""
 Write-Host "Your subscriptions:"
 az account list --query "[].name" -o tsv
@@ -50,7 +63,7 @@ if ($sub) { az account set --subscription "$sub" }
 $current = az account show --query name -o tsv
 Write-Host "Using subscription: $current"
 
-# 4. Save the subscription for Terraform, for all new PowerShell windows
+# 5. Save the subscription for Terraform, for all new PowerShell windows
 $subId = az account show --query id -o tsv
 [Environment]::SetEnvironmentVariable("ARM_SUBSCRIPTION_ID", $subId, "User")
 Write-Host ""

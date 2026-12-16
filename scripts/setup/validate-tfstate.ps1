@@ -1,6 +1,6 @@
 # Purpose: Azure storage account validation for Terraform state
 
-$sc_name = Read-Host "Storage Account Name: "
+$sc_name = Read-Host "Storage Account Name"
 $rg = "dipl-rg-tfstate"
 
 Write-Host "`nStorage account settings (expected: TLS1_2, False, False)"
@@ -14,3 +14,12 @@ az storage container list --account-name $sc_name --auth-mode login --query "[].
 
 Write-Host "`nDelete lock (expected: protect-tfstate)"
 az lock list -g $rg --query "[].name" -o tsv
+
+Write-Host "`nBackend file (expected: storage_account_name = `"$sc_name`")"
+$backendFile = "$PSScriptRoot\..\..\terraform\stacks\network\backend.hcl"
+if (Test-Path $backendFile) {
+    (Select-String -Path $backendFile -Pattern 'storage_account_name').Line.Trim()
+}
+else {
+    Write-Host "backend.hcl not found" -ForegroundColor Red
+}

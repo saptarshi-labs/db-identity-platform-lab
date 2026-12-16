@@ -1,0 +1,88 @@
+$project = "db-identity-platform-lab"
+$stack   = Read-Host "Stack (network or environments)"
+if ($stack -eq "environments") { $workspace = Read-Host "Workspace (pipeline, dev or uat)" }
+
+$stackPath = "$PSScriptRoot\..\..\terraform\stacks\$stack"
+if (-not (Test-Path $stackPath)) { Write-Host "Stack folder not found: $stackPath" -ForegroundColor Red; exit 1 }
+Push-Location $stackPath
+
+if ($stack -eq "network") {
+    $varFile = "network.tfvars"
+    $envTag  = "network"
+} else {
+    terraform workspace select $workspace
+    if ($LASTEXITCODE -ne 0) { Write-Host "Workspace not found: $workspace" -ForegroundColor Red; Pop-Location; exit 1 }
+    $varFile = "$workspace.tfvars"
+    $envTag  = $workspace
+}
+
+$pass = 0
+$fail = 0
+
+Write-Host ""
+Write-Host "Check 1: Azure matches the Terraform code"
+terraform plan "-var-file=$varFile" -detailed-exitcode -input=false | Out-Null
+if ($LASTEXITCODE -eq 0) { Write-Host "  PASS  no differences" -ForegroundColor Green; $pass++ }
+elseif ($LASTEXITCODE -eq 2) { Write-Host "  FAIL  differences found, run terraform plan to see them" -ForegroundColor Red; $fail++ }
+else { Write-Host "  FAIL  terraform plan returned an error" -ForegroundColor Red; $fail++ }
+
+Write-Host ""
+Write-Host "Check 2: nothing in Azure outside Terraform"
+$stateJson = terraform show -json | Out-String
+$stateIds  = [regex]::Matches($stateJson, '"id":"(/subscriptions/[^"]+)"') | ForEach-Object { $_.Groups[1].Value.ToLower() }
+$azureIds  = az resource list --tag env=$envTag --query "[?tags.project=='$project'].id" -o tsv
+if (-not $azureIds) {
+    Write-Host "  FAIL  no resources found with tags project=$project, env=$envTag" -ForegroundColor Red; $fail++
+} else {
+    $untracked = $azureIds | Where-Object { $stateIds -notcontains $_.ToLower() }
+    if (-not $untracked) { Write-Host "  PASS  all $(@($azureIds).Count) tagged resources are in Terraform" -ForegroundColor Green; $pass++ }
+    else {
+        foreach ($id in $untracked) { Write-Host "  FAIL  not in Terraform: $id" -ForegroundColor Red }
+        $fail++
+    }
+}
+
+if ($stack -eq "network") {
+    $out     = terraform output -json | ConvertFrom-Json
+    $rg      = $out.resource_group_name.value
+    $regions = $out.vnet_names.value.PSObject.Properties.Name
+
+    Write-Host ""
+    Write-Host "Check 3: peerings connected"
+    foreach ($r in $regions) {
+        $vnet      = $out.vnet_names.value.$r
+        $states    = az network vnet peering list -g $rg --vnet-name $vnet --query "[].peeringState" -o tsv
+        $connected = @($states | Where-Object { $_ -eq "Connected" }).Count
+        $expected  = $regions.Count - 1
+        if ($connected -eq $expected) { Write-Host "  PASS  $vnet $connected of $expected connected" -ForegroundColor Green; $pass++ }
+        else { Write-Host "  FAIL  $vnet $connected of $expected connected" -ForegroundColor Red; $fail++ }
+    }
+
+    Write-Host ""
+    Write-Host "Check 4: admin rule has your current IP"
+    $myIp   = Invoke-RestMethod https://api.ipify.org
+    $ruleIp = az network nsg list -g $rg --query "[].securityRules[?name=='admin-access'].sourceAddressPrefix[]" -o tsv
+    if ($ruleIp -eq "$myIp/32") { Write-Host "  PASS  $ruleIp" -ForegroundColor Green; $pass++ }
+    else { Write-Host "  FAIL  rule allows $ruleIp, your IP is $myIp" -ForegroundColor Red; $fail++ }
+
+    Write-Host ""
+    Write-Host "Check 5: subnet settings"
+    foreach ($r in $regions) {
+        $vnet    = $out.vnet_names.value.$r
+        $natOn   = $null -ne $out.nat_public_ips.value.$r
+        $subnets = az network vnet subnet list -g $rg --vnet-name $vnet --query "[].{name:name, outbound:defaultOutboundAccess, nsg:networkSecurityGroup.id, nat:natGateway.id}" -o json | ConvertFrom-Json
+        foreach ($s in $subnets) {
+            $ok = ($s.outbound -eq $false) -and ($null -ne $s.nsg) -and (($null -ne $s.nat) -eq $natOn)
+            if ($ok) { Write-Host "  PASS  $($s.name)" -ForegroundColor Green; $pass++ }
+            else { Write-Host "  FAIL  $($s.name) outbound=$($s.outbound) nsg=$($null -ne $s.nsg) nat=$($null -ne $s.nat), expected nat=$natOn" -ForegroundColor Red; $fail++ }
+        }
+    }
+} else {
+    Write-Host ""
+    Write-Host "VM checks not added yet"
+}
+
+Pop-Location
+Write-Host ""
+Write-Host "Result: $pass passed, $fail failed"
+if ($fail -gt 0) { exit 1 }

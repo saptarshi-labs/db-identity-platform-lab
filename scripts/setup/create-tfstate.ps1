@@ -1,43 +1,36 @@
-# Purpose: Azure storage account creation for Terraform state
-
-$location = Read-Host "Azure Region Name: "
-$sc_name = Read-Host "Unique Storage Account Name: "
-$rg = "dipl-rg-tfstate"
+$location  = Read-Host "Azure Region Name"
+$account   = Read-Host "Unique Storage Account Name"
+$rg        = "dipl-rg-tfstate"
 $container = "tfstate"
 
-# Resource Group creation
-az group create -n $rg -l $location -o none
+Write-Host "Creating resource group..."
+az group create --name $rg --location $location --output none
+if ($LASTEXITCODE -ne 0) { Write-Host "Failed at: create resource group" -ForegroundColor Red; exit 1 }
 
-# Storage Account creation:
-az storage account create -n $sc_name -g $rg -l $location `
-  --sku Standard_LRS --kind StorageV2 --min-tls-version TLS1_2 `
-  --https-only true --allow-blob-public-access false --allow-shared-key-access false -o none
+Write-Host "Creating storage account..."
+az storage account create --name $account --resource-group $rg --location $location --sku Standard_LRS --kind StorageV2 --min-tls-version TLS1_2 --https-only true --allow-blob-public-access false --allow-shared-key-access false --output none
+if ($LASTEXITCODE -ne 0) { Write-Host "Failed at: create storage account" -ForegroundColor Red; exit 1 }
 
-# State file retaintion for last 14 days
-az storage account blob-service-properties update --account-name $sc_name -g $rg `
-  --enable-versioning true --enable-delete-retention true --delete-retention-days 14 -o none
+Write-Host "Turning on versioning and delete retention..."
+az storage account blob-service-properties update --account-name $account --resource-group $rg --enable-versioning true --enable-delete-retention true --delete-retention-days 14 --output none
+if ($LASTEXITCODE -ne 0) { Write-Host "Failed at: versioning and delete retention" -ForegroundColor Red; exit 1 }
 
-# Access to the blobs
-$accountId = az storage account show -n $sc_name -g $rg --query id -o tsv
-$userId    = az ad signed-in-user show --query id -o tsv
-az role assignment create --assignee-object-id $userId --assignee-principal-type User `
-  --role "Storage Blob Data Contributor" --scope $accountId -o none
+Write-Host "Giving your user access to the storage..."
+$userId = az ad signed-in-user show --query id --output tsv
+if ($LASTEXITCODE -ne 0) { Write-Host "Failed at: read signed-in user" -ForegroundColor Red; exit 1 }
+$scope = az storage account show --name $account --resource-group $rg --query id --output tsv
+if ($LASTEXITCODE -ne 0) { Write-Host "Failed at: read storage account id" -ForegroundColor Red; exit 1 }
+az role assignment create --assignee-object-id $userId --assignee-principal-type User --role "Storage Blob Data Contributor" --scope $scope --output none
+if ($LASTEXITCODE -ne 0) { Write-Host "Failed at: role assignment" -ForegroundColor Red; exit 1 }
 
-# Container creation for state file
-az storage container create -n $container --account-name $sc_name --auth-mode login -o none
+Write-Host "Creating container..."
+az storage container create --name $container --account-name $account --auth-mode login --output none
+if ($LASTEXITCODE -ne 0) { Write-Host "Failed at: create container" -ForegroundColor Red; exit 1 }
 
-# Enable Lock
-az lock create -n protect-tfstate -g $rg --lock-type CanNotDelete -o none
+Write-Host "Adding delete lock..."
+az lock create --name protect-tfstate --resource-group $rg --lock-type CanNotDelete --output none
+if ($LASTEXITCODE -ne 0) { Write-Host "Failed at: delete lock" -ForegroundColor Red; exit 1 }
 
-# Display the values for Terraform block
-Write-Host ""
-Write-Host "Terraform backend settings:"
-Write-Host "  resource_group_name  = `"$rg`""
-Write-Host "  storage_account_name = `"$sc_name`""
-Write-Host "  container_name       = `"$container`""
-Write-Host "  use_azuread_auth     = true"
-
-# Write the backend settings for the network stack
 $backendFile = "$PSScriptRoot\..\..\terraform\stacks\network\backend.hcl"
 @"
 resource_group_name  = "$rg"
@@ -48,4 +41,9 @@ use_azuread_auth     = true
 "@ | Set-Content -Path $backendFile
 
 Write-Host ""
-Write-Host "Backend settings written to terraform\stacks\network\backend.hcl"
+Write-Host "Terraform backend settings:"
+Write-Host "  resource_group_name  = `"$rg`""
+Write-Host "  storage_account_name = `"$account`""
+Write-Host "  container_name       = `"$container`""
+Write-Host "  use_azuread_auth     = true"
+Write-Host "Written to: $backendFile"
