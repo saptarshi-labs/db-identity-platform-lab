@@ -1,6 +1,13 @@
-$project = "db-identity-platform-lab"
-$stack   = Read-Host "Stack (network or environments)"
-if ($stack -eq "environments") { $workspace = Read-Host "Workspace (pipeline, dev or uat)" }
+# Purpose: This file will verify and validate terraform apply worked properly or not
+
+param([string]$Stack = "", [string]$Workspace = "")
+
+$common = "$PSScriptRoot\..\..\terraform\common.tfvars"
+if (-not (Test-Path $common)) { Write-Host "Not found: terraform\common.tfvars. Copy common.tfvars.example and fill it in." -ForegroundColor Red; exit 1 }
+$project = (Select-String -Path $common -Pattern '^\s*project\s*=\s*"(.+)"').Matches[0].Groups[1].Value
+
+if (-not $Stack) { $Stack = Read-Host "Stack (network or environments)" }
+if ($Stack -eq "environments" -and -not $Workspace) { $Workspace = Read-Host "Workspace (pipeline, dev or uat)" }
 
 $stackPath = "$PSScriptRoot\..\..\terraform\stacks\$stack"
 if (-not (Test-Path $stackPath)) { Write-Host "Stack folder not found: $stackPath" -ForegroundColor Red; exit 1 }
@@ -8,7 +15,7 @@ Push-Location $stackPath
 
 if ($stack -eq "network") {
     $varFile = "network.tfvars"
-    $envTag  = "network"
+    $envTag  = (Select-String -Path $varFile -Pattern '^\s*env\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 } else {
     terraform workspace select $workspace
     if ($LASTEXITCODE -ne 0) { Write-Host "Workspace not found: $workspace" -ForegroundColor Red; Pop-Location; exit 1 }
@@ -21,7 +28,7 @@ $fail = 0
 
 Write-Host ""
 Write-Host "Check 1: Azure matches the Terraform code"
-terraform plan "-var-file=$varFile" -detailed-exitcode -input=false | Out-Null
+terraform plan "-var-file=$common" "-var-file=$varFile" -detailed-exitcode -input=false | Out-Null
 if ($LASTEXITCODE -eq 0) { Write-Host "  PASS  no differences" -ForegroundColor Green; $pass++ }
 elseif ($LASTEXITCODE -eq 2) { Write-Host "  FAIL  differences found, run terraform plan to see them" -ForegroundColor Red; $fail++ }
 else { Write-Host "  FAIL  terraform plan returned an error" -ForegroundColor Red; $fail++ }

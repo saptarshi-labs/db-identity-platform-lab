@@ -2,8 +2,7 @@
 .terraform/
 *.tfstate
 *.tfstate.*
-terraform.tfvars
-network.tfvars
+*.tfvars
 backend.hcl
 tfplan
 tfplan.txt

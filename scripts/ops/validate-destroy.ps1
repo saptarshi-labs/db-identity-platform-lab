@@ -1,16 +1,21 @@
 # Purpose: This file will verify and validate terraform destroy worked properly or not
 
-$project = "db-identity-platform-lab"
-$stack   = Read-Host "Stack (network or environments)"
-if ($stack -eq "environments") { $workspace = Read-Host "Workspace (pipeline, dev or uat)" }
+param([string]$Stack = "", [string]$Workspace = "")
+
+$common = "$PSScriptRoot\..\..\terraform\common.tfvars"
+if (-not (Test-Path $common)) { Write-Host "Not found: terraform\common.tfvars. Run setup-workstation.ps1 first." -ForegroundColor Red; exit 1 }
+$project = (Select-String -Path $common -Pattern '^\s*project\s*=\s*"(.+)"').Matches[0].Groups[1].Value
+$prefix  = (Select-String -Path $common -Pattern '^\s*name_prefix\s*=\s*"(.+)"').Matches[0].Groups[1].Value
+
+if (-not $Stack) { $Stack = Read-Host "Stack (network or environments)" }
+if ($Stack -eq "environments" -and -not $Workspace) { $Workspace = Read-Host "Workspace (pipeline, dev or uat)" }
 
 $stackPath = "$PSScriptRoot\..\..\terraform\stacks\$stack"
 if (-not (Test-Path $stackPath)) { Write-Host "Stack folder not found: $stackPath" -ForegroundColor Red; exit 1 }
 Push-Location $stackPath
 
 if ($stack -eq "network") {
-    $envTag = "network"
-    $prefix = (Select-String -Path "network.tfvars" -Pattern 'name_prefix\s*=\s*"(.+)"').Matches[0].Groups[1].Value
+    $envTag = (Select-String -Path "network.tfvars" -Pattern '^\s*env\s*=\s*"(.+)"').Matches[0].Groups[1].Value
     $rg     = "$prefix-rg-lab"
 } else {
     terraform workspace select $workspace
@@ -43,7 +48,7 @@ else {
 if ($stack -eq "network") {
     Write-Host ""
     Write-Host "Check 3: no other stage still has resources"
-    $others = az resource list --query "[?tags.project=='$project' && tags.env!='network'].{name:name, env:tags.env}" -o tsv
+    $others = az resource list --query "[?tags.project=='$project' && tags.env!='$envTag'].{name:name, env:tags.env}" -o tsv
     if (-not $others) { Write-Host "  PASS  none found" -ForegroundColor Green; $pass++ }
     else {
         foreach ($o in $others) { Write-Host "  FAIL  $o" -ForegroundColor Red }

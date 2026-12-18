@@ -1,35 +1,39 @@
-# Copy this file to network.tfvars and replace every <...> with your own value.
+# Default network settings. set-lab-config.ps1 writes the same values to network.tfvars.
 
-# Short word used prefix of every resource name. Lowercase letters only, 3 to 6 characters.
-name_prefix = "<prefix>"
+# Region for the project resource group
+resource_group_location = "centralindia"
 
-# Azure region where the project resource group is created. Usually the same as the main region.
-resource_group_location = "<azure region>"
+# env tag for this stack
+env = "network"
 
-# Labels added to every resource.
-tags = {
-  project = "<project name>"
-  env     = "network"
-}
-
-# Where the access rule for local laptop IP goes.
+# Firewall rule that lets your laptop IP connect (SSH) to the mgmt subnet
 admin_access = {
-  region   = "<region code from the regions block below>"
-  subnet   = "<subnet name in that region, where the Pipeline VM will sit>"
-  ports    = ["<port number>"]   # 22 for SSH
-  priority = <number>            # 100 to 4096, lower is checked first
+  region   = "ci"
+  subnet   = "mgmt"
+  ports    = ["22"]
+  priority = 100
 }
 
-# One block per region. The block name is a short region code of your choice.
-# The main region needs availability zones. Every region needs enough vCPU quota.
+# One block per region. ci is the main region (has zones), si is the DR region.
 regions = {
-  <region code> = {
-    location            = "<azure region>"
-    address_space       = "<private address range for the whole network, for example x.x.0.0/16>"
-    nat_gateway_enabled = <true or false>   # true gives the subnets internet access, billed hourly
+  ci = {
+    location            = "centralindia"
+    address_space       = "10.20.0.0/16"
+    nat_gateway_enabled = true   # internet access for the subnets, billed hourly
     subnets = {
-      # One line per subnet. Each range must fit inside address_space above.
-      <subnet name> = { address_prefix = "<subnet range, for example x.x.1.0/24>", inbound_rules = [] }
+      mgmt     = { address_prefix = "10.20.1.0/24", inbound_rules = [] }
+      dev      = { address_prefix = "10.20.2.0/24", inbound_rules = [] }
+      identity = { address_prefix = "10.20.3.0/24", inbound_rules = [] }
+      uat-app  = { address_prefix = "10.20.4.0/24", inbound_rules = [] }
+      uat-db   = { address_prefix = "10.20.5.0/24", inbound_rules = [] }
+    }
+  }
+  si = {
+    location            = "southindia"
+    address_space       = "10.21.0.0/16"
+    nat_gateway_enabled = false
+    subnets = {
+      uat-db-dr = { address_prefix = "10.21.1.0/24", inbound_rules = [] }
     }
   }
 }

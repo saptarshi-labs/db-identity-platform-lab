@@ -1,0 +1,41 @@
+# Default settings for pipeline.tfvars.
+
+# Login user for the VM
+admin_username = "labadmin"
+
+# Ubuntu 22.04
+image = {
+  publisher = "Canonical"
+  offer     = "0001-com-ubuntu-server-jammy"
+  sku       = "22_04-lts-gen2"
+  version   = "latest"
+}
+
+# OS disk (30 GB is the minimum)
+os_disk = {
+  size_gb              = 30
+  storage_account_type = "StandardSSD_LRS"
+}
+
+# Data disk type
+data_disk_type = "StandardSSD_LRS"
+
+# Stop the VM every night at this time
+auto_shutdown = {
+  enabled  = true
+  time     = "0100"
+  timezone = "India Standard Time"
+}
+
+# The VM: main region, zone 1, mgmt subnet, with a public IP
+vms = {
+  pipeline = {
+    region     = "ci"
+    subnet     = "mgmt"
+    zone       = "1"
+    size       = "Standard_B2ls_v2"
+    private_ip = "10.20.1.10"
+    public_ip  = true
+    data_disks = {}
+  }
+}

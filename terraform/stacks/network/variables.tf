@@ -1,6 +1,16 @@
 variable "name_prefix" {
   type        = string
-  description = "Short prefix for resource names"
+  description = "Short prefix for resource names (set in common.tfvars)"
+}
+
+variable "project" {
+  type        = string
+  description = "Project name, used as the project tag (set in common.tfvars)"
+}
+
+variable "env" {
+  type        = string
+  description = "Environment name, used as the env tag"
 }
 
 variable "resource_group_location" {
@@ -39,9 +49,4 @@ variable "admin_access" {
 variable "admin_source_ip" {
   type        = string
   description = "Public IP address for laptop"
-}
-
-variable "tags" {
-  type        = map(string)
-  description = "Tags applied to every resource"
 }

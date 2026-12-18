@@ -1,8 +1,16 @@
+# Tags for every resource
+locals {
+  tags = {
+    project = var.project
+    env     = var.env
+  }
+}
+
 # Project resource group
 resource "azurerm_resource_group" "lab" {
   name     = "${var.name_prefix}-rg-lab"
   location = var.resource_group_location
-  tags     = var.tags
+  tags     = local.tags
 }
 
 # One network per region
@@ -17,7 +25,7 @@ module "network" {
   address_space       = each.value.address_space
   subnets             = each.value.subnets
   nat_gateway_enabled = each.value.nat_gateway_enabled
-  tags                = var.tags
+  tags                = local.tags
 }
 
 # Access rule for laptop IP

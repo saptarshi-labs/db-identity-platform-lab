@@ -1,0 +1,10 @@
+# Shared settings, used by every Terraform stack.
+# Copy this file to common.tfvars in the same folder and fill in the values.
+
+# Short prefix added to every resource name. For example, "abc" gives "abc-rg-lab".
+# Use lowercase letters and digits only.
+name_prefix = "<prefix>"
+
+# Project name, added as the "project" tag on every resource.
+# The validation scripts use this tag to find the lab's resources.
+project = "<project name>"

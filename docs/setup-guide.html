@@ -80,27 +80,28 @@
   <div class="step" data-id="workstation">
     <div class="head"><input type="checkbox"><span class="title">2. Set up the workstation</span></div>
     <div class="body">
-      <p>Creates or picks your SSH key, saves your public IP for the access rule, signs in to Azure and sets the subscription Terraform uses.</p>
+      <p>Creates or picks your SSH key, saves your public IP for the access rule, sets the name prefix and project name used by every stack, signs in to Azure and sets the subscription Terraform uses.</p>
       <p class="where">PowerShell, project folder</p>
       <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\setup\setup-workstation.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">New key: you choose the file name and whether to set a passphrase. Existing key: give the full path of its .pub file. To list the keys you have:</p>
-      <div class="cmd"><code>Get-ChildItem $HOME\.ssh\*.pub | Select-Object FullName</code><button class="copy">Copy</button></div>
+      <p class="note">New key: you choose the file name and whether to set a passphrase. Existing key: it lists the keys in your .ssh folder; type the number of the one to use, or the full path of a key stored elsewhere.</p>
       <p class="note">Your public IP is saved in terraform\stacks\network\terraform.tfvars. You do not need to edit that file.</p>
+      <p class="note">Name prefix: 3 to 6 lowercase letters, added to every resource name (for example dipl gives dipl-rg-lab). Project name: press Enter to keep the default. Both are saved in terraform\common.tfvars. On later runs, press Enter to keep them. Change the prefix only when nothing is built; the script warns you and asks for yes.</p>
       <p class="note">When it finishes, open a new PowerShell window before running Terraform.</p>
     </div>
   </div>
 
   <div class="step" data-id="tfstate">
-    <div class="head"><input type="checkbox"><span class="title">3. Create the Terraform state storage</span></div>
+    <div class="head"><input type="checkbox"><span class="title">3. Set up the Terraform state storage</span></div>
     <div class="body">
-      <p>A place in Azure where Terraform keeps track of what it creates. Done only once.</p>
+      <p>A place in Azure where Terraform keeps track of what it creates. Done only once. Run step 2 first; this step uses the name prefix from it.</p>
       <p class="where">PowerShell, project folder</p>
       <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\setup\create-tfstate.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">It asks for the Azure region and a storage account name (lowercase letters and digits, 3 to 24 characters, unique across Azure). It also creates terraform\stacks\network\backend.hcl.</p>
-      <p class="note">The name cannot contain underscores, hyphens or capitals. For example, use <span class="ph">abctfstate1234</span>, not abc_tfstate_1234.</p>
+      <p class="note">Type 1 to create new storage, or 2 to use storage you already have.</p>
+      <p class="note">1 = new: it asks for the Azure region, a storage account name and the resource group (press Enter for dipl-rg-tfstate). The account name must be lowercase letters and digits only, 3 to 24 characters, unique across Azure. For example, use <span class="ph">abctfstate1234</span>, not abc_tfstate_1234.</p>
+      <p class="note">2 = existing: it asks for the resource group, storage account and container (press Enter for tfstate), then checks they exist and that you can read them. It changes nothing on that account. You need the Storage Blob Data Contributor role on it.</p>
+      <p class="note">Both options create backend.hcl in each stack folder. The state files are named after your prefix, for example dipl-network.tfstate, so they do not clash with other projects in the same storage.</p>
       <p class="note">The script stops at the first step that fails and prints which step it was. The Azure error just above that line is the reason.</p>
       <p class="note">If it stops at the container step with an access error, wait two minutes and run the script again with the same answers. The earlier steps are safe to repeat.</p>
-      <p class="note">Using a storage account you already have? Copy terraform\stacks\network\backend.hcl.example to backend.hcl and fill it in instead.</p>
     </div>
   </div>
 
@@ -109,7 +110,8 @@
     <div class="body">
       <p class="where">PowerShell, project folder</p>
       <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\setup\validate-tfstate.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">Type the same storage account name. Each check shows what is expected and what was found, including the account name in backend.hcl. They should match.</p>
+      <p class="note">Type the same resource group, storage account and container as in step 3. Each check shows what is expected and what was found, including both backend.hcl files. They should match.</p>
+      <p class="note">With existing storage, the settings and lock checks may differ; that is the account's own setup. The container and backend.hcl checks are the ones that matter.</p>
     </div>
   </div>
 
@@ -119,30 +121,32 @@
     <div class="head"><input type="checkbox"><span class="title">5. Build the network</span></div>
     <div class="body">
       <p>Creates the resource group, the networks in both regions, their firewalls and the link between them.</p>
-      <p>Go to the network stack folder:</p>
-      <div class="cmd"><code>cd terraform\stacks\network</code><button class="copy">Copy</button></div>
-      <p>Make your own copy of the network settings, then fill it in. Each value is explained in the file.</p>
-      <div class="cmd"><code>copy network.tfvars.example network.tfvars</code><button class="copy">Copy</button></div>
-      <p class="note">Skip the copy if you already have network.tfvars. Copy overwrites it without asking.</p>
-      <p>Connect Terraform to the state storage:</p>
-      <div class="cmd"><code>terraform init "-backend-config=backend.hcl"</code><button class="copy">Copy</button></div>
-      <p class="note">If you later switch to a different storage account, use this instead:</p>
-      <div class="cmd"><code>terraform init -reconfigure "-backend-config=backend.hcl"</code><button class="copy">Copy</button></div>
-      <p>Check the code:</p>
-      <div class="cmd"><code>terraform validate</code><button class="copy">Copy</button></div>
-      <p>See what will be created:</p>
-      <div class="cmd"><code>terraform plan "-var-file=network.tfvars" "-out=tfplan"</code><button class="copy">Copy</button></div>
-      <p class="note">Read the plan before applying. Nothing is created until terraform apply.</p>
-      <p>Create it:</p>
-      <div class="cmd"><code>terraform apply tfplan</code><button class="copy">Copy</button></div>
-      <p class="note">Keep the quotes around the -backend-config and -var-file arguments. Without them PowerShell splits the argument at the dot and Terraform reports "Too many command line arguments".</p>
+      <p class="where">PowerShell, project folder</p>
+      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\ops\lab-deploy.ps1</code><button class="copy">Copy</button></div>
+      <p class="note">Type 1 for Build, then network.</p>
+      <p class="note">It asks for the network settings. Press Enter to keep the value in brackets, or type your own. They are saved in terraform\stacks\network\network.tfvars. On later builds it asks whether to keep that file: press Enter to keep it, or type new to change it.</p>
+      <p class="note">It shows the plan and asks before creating anything. Read the plan, then type y.</p>
+      <p class="note">At the end it checks the result. Every check should show PASS, and the last line should show 0 failed.</p>
+      <p class="note">If check 4 (admin rule has your current IP) fails, your public IP has changed. Fix it with lab-vm.ps1 option 2 (see Day to day below).</p>
       <p class="note">The NAT Gateway is billed for every hour it exists, even when no VM is running.</p>
-      <p>Go back to the project folder:</p>
-      <div class="cmd"><code>cd ..\..\..</code><button class="copy">Copy</button></div>
-      <p>Check the result:</p>
-      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\ops\validate-apply.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">Type network when asked for the stack. Every check should show PASS, and the last line should show 0 failed.</p>
-      <p class="note">If check 4 (admin rule has your current IP) fails, your public IP has changed. Fix it with lab-vm.ps1 option 2 (see Day to day below), then run the check again.</p>
+    </div>
+  </div>
+
+  <h2>Environments</h2>
+
+  <div class="step" data-id="pipeline">
+    <div class="head"><input type="checkbox"><span class="title">6. Build the pipeline VM</span></div>
+    <div class="body">
+      <p>Creates the Pipeline VM in the network from step 5. It is the only VM with a public IP; the others are reached through it.</p>
+      <p class="where">PowerShell, project folder</p>
+      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\ops\lab-deploy.ps1</code><button class="copy">Copy</button></div>
+      <p class="note">Type 1 for Build, then environments, then pipeline.</p>
+      <p class="note">It asks for the VM settings (user name, size, zone, private IP, shutdown time). Press Enter to keep the value in brackets. They are saved in terraform\stacks\environments\pipeline.tfvars. On later builds, press Enter to keep that file, or type new to change it.</p>
+      <p class="note">Read the plan, then type y. At the end it shows the VM name, its IPs and ssh_commands, then checks the result. Every check should show PASS.</p>
+      <p class="note">To connect, copy the command inside the quotes under ssh_commands and run it. To show it again later, run these in terraform\stacks\environments:</p>
+      <div class="cmd"><code>terraform workspace select pipeline</code><button class="copy">Copy</button></div>
+      <div class="cmd"><code>terraform output ssh_commands</code><button class="copy">Copy</button></div>
+      <p class="note">The VM stops itself every night at the shutdown time. Start it again with lab-vm.ps1 option 1.</p>
     </div>
   </div>
 
@@ -154,27 +158,34 @@
       <p class="where">PowerShell, project folder</p>
       <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\ops\lab-vm.ps1</code><button class="copy">Copy</button></div>
       <p class="note">2 = Source IP update. Use it when your public IP changes, for example after a router restart, or when SSH to the lab stops connecting. It compares your IP with the rule in Azure, shows the plan, and asks y or n. The rule and terraform.tfvars are updated only after the change succeeds.</p>
-      <p class="note">0 = Stop VM and 1 = Start VM. Asks for the resource group and one or more VM names, separated by commas. Stopped VMs are not billed for compute.</p>
+      <p class="note">0 = Stop VM and 1 = Start VM. It lists the lab resource groups, then the VMs in the one you pick with their current state. Type the VM numbers separated by commas, or all. Stopped VMs are not billed for compute.</p>
       <p class="note">3 = Exit.</p>
+      <p>To change the network or VM settings without building (lab-deploy.ps1 also asks on every build):</p>
+      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\setup\set-lab-config.ps1</code><button class="copy">Copy</button></div>
+      <p class="note">Type new for the file you want to change. If the lab is already built, changing regions or address ranges makes Terraform delete and recreate the network.</p>
     </div>
   </div>
 
   <h2>Removing the lab</h2>
 
+  <div class="step" data-id="pipeline-remove">
+    <div class="head"><input type="checkbox"><span class="title">7. Remove the pipeline VM</span></div>
+    <div class="body">
+      <p>Deletes the Pipeline VM and its disk, network card and public IP. Do this before removing the network.</p>
+      <p class="where">PowerShell, project folder</p>
+      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\ops\lab-deploy.ps1</code><button class="copy">Copy</button></div>
+      <p class="note">Type 2 for Remove, then environments, then pipeline. Terraform lists what will be deleted; type yes. Every check at the end should show PASS.</p>
+    </div>
+  </div>
+
   <div class="step" data-id="network-remove">
-    <div class="head"><input type="checkbox"><span class="title">6. Remove the network</span></div>
+    <div class="head"><input type="checkbox"><span class="title">8. Remove the network</span></div>
     <div class="body">
       <p>Deletes everything the network step created, so nothing keeps costing money.</p>
-      <p>Go to the network stack folder:</p>
-      <div class="cmd"><code>cd terraform\stacks\network</code><button class="copy">Copy</button></div>
-      <p>Delete it:</p>
-      <div class="cmd"><code>terraform destroy "-var-file=network.tfvars"</code><button class="copy">Copy</button></div>
-      <p class="note">Read the list of what will be deleted, then type yes.</p>
-      <p>Go back to the project folder:</p>
-      <div class="cmd"><code>cd ..\..\..</code><button class="copy">Copy</button></div>
-      <p>Check nothing is left:</p>
-      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\ops\validate-destroy.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">Type network when asked for the stack. Every check should show PASS. If something is left, the script lists it and offers to delete it; type delete to confirm, then run the script again.</p>
+      <p class="where">PowerShell, project folder</p>
+      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\ops\lab-deploy.ps1</code><button class="copy">Copy</button></div>
+      <p class="note">Type 2 for Remove, then network. If any VMs still exist, it lists them and stops; remove them first (step 7).</p>
+      <p class="note">Terraform lists what will be deleted; type yes. Every check at the end should show PASS. If something is left, the script lists it and offers to delete it; type delete to confirm.</p>
       <p class="note">Azure creates NetworkWatcherRG by itself the first time a network is built in a region, and it is shared by every network in the subscription. The script explains why it was kept, lists any networks still using it, and asks whether to delete it: 1 = Yes, 0 = No.</p>
     </div>
   </div>
@@ -182,12 +193,46 @@
   <div class="step" data-id="teardown">
     <div class="head"><span class="title">Remove the state storage</span></div>
     <div class="body">
-      <p>Only at the very end, after the network (step 6) and anything else in the lab have been deleted. Without the state storage, Terraform loses track of anything still running.</p>
+      <p>Only at the very end, after the VMs (step 7), the network (step 8) and anything else in the lab have been deleted. Without the state storage, Terraform loses track of anything still running.</p>
       <p class="where">PowerShell, project folder</p>
       <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\setup\delete-tfstate.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">Type delete when asked. This cannot be undone. To build again later, start from step 3.</p>
-      <p>Check the subscription is empty (prints nothing when it is):</p>
+      <p class="note">Type the resource group from step 3 (press Enter for dipl-rg-tfstate).</p>
+      <p class="note">If step 3 created the storage (option 1), it deletes the whole resource group. Type delete when asked. This cannot be undone.</p>
+      <p class="note">If you used existing storage (option 2), it never deletes the group or the account. It lists only this lab's state files (starting with your prefix) and deletes those after you type delete.</p>
+      <p class="note">To build again later, start from step 3.</p>
+      <p>With option 1, check the subscription is empty (prints nothing when it is):</p>
       <div class="cmd"><code>az group list --query "[].name" -o tsv</code><button class="copy">Copy</button></div>
+    </div>
+  </div>
+
+  <h2>Reference</h2>
+
+  <div class="step" data-id="manual">
+    <div class="head"><span class="title">If something fails</span></div>
+    <div class="body">
+      <p class="note">lab-deploy.ps1 stops at the first failed step and prints "Failed at:" with the step name. The Terraform error just above it is the reason.</p>
+      <p class="note">If it stopped during apply or destroy, run it again with the same answers. Terraform continues from where it stopped.</p>
+      <p class="note">"Error acquiring the state lock": a previous run was cut off. In the stack folder, run the command below with the Lock ID from the error, then try again. Only do this when no other Terraform run is active.</p>
+      <div class="cmd"><code>terraform force-unlock <span class="ph">&lt;Lock ID&gt;</span></code><button class="copy">Copy</button></div>
+      <p class="note">"already exists": Azure created a resource that Terraform did not record. Delete that resource in Azure, then run the build again.</p>
+    </div>
+  </div>
+
+  <div class="step" data-id="manual-cmds">
+    <div class="head"><span class="title">Manual commands (what lab-deploy.ps1 runs)</span></div>
+    <div class="body">
+      <p>Network, in terraform\stacks\network:</p>
+      <div class="cmd"><code>terraform init -reconfigure "-backend-config=backend.hcl"</code><button class="copy">Copy</button></div>
+      <div class="cmd"><code>terraform plan "-var-file=..\..\common.tfvars" "-var-file=network.tfvars" "-out=tfplan"</code><button class="copy">Copy</button></div>
+      <div class="cmd"><code>terraform apply tfplan</code><button class="copy">Copy</button></div>
+      <div class="cmd"><code>terraform destroy "-var-file=..\..\common.tfvars" "-var-file=network.tfvars"</code><button class="copy">Copy</button></div>
+      <p>Pipeline VM, in terraform\stacks\environments:</p>
+      <div class="cmd"><code>terraform init -reconfigure "-backend-config=backend.hcl"</code><button class="copy">Copy</button></div>
+      <div class="cmd"><code>terraform workspace select -or-create pipeline</code><button class="copy">Copy</button></div>
+      <div class="cmd"><code>terraform plan "-var-file=..\..\common.tfvars" "-var-file=pipeline.tfvars" "-out=tfplan"</code><button class="copy">Copy</button></div>
+      <div class="cmd"><code>terraform apply tfplan</code><button class="copy">Copy</button></div>
+      <div class="cmd"><code>terraform destroy "-var-file=..\..\common.tfvars" "-var-file=pipeline.tfvars"</code><button class="copy">Copy</button></div>
+      <p class="note">Keep the quotes around the -backend-config and -var-file arguments. Without them PowerShell splits the argument at the dot and Terraform reports "Too many command line arguments".</p>
     </div>
   </div>
 

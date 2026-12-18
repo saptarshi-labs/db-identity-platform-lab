@@ -1,4 +1,4 @@
-# Purpose: prepare the laptop: SSH key, Azure sign-in, and the subscription Terraform uses.
+# Purpose: prepare the laptop: SSH key, laptop IP, shared settings, Azure sign-in, and the subscription Terraform uses.
 
 # 1. SSH key: create a new one or use an existing one
 $keyChoice = Read-Host "SSH key: 1 = create a new one, 2 = use an existing one"
@@ -10,10 +10,21 @@ if ($keyChoice -eq "1") {
     $pubKey = "$keyFile.pub"
 }
 else {
-    $pubKey = Read-Host "Full path of your existing public key (the .pub file)"
+    $keys = @(Get-ChildItem "$HOME\.ssh\*.pub" -ErrorAction SilentlyContinue)
+    if ($keys.Count -gt 0) {
+        Write-Host ""
+        Write-Host "Keys found in $HOME\.ssh:"
+        for ($i = 0; $i -lt $keys.Count; $i++) { Write-Host "  $($i + 1). $($keys[$i].Name)" }
+        $pick = Read-Host "Select a key number, or type the full path of a .pub file stored elsewhere"
+        if ($pick -match '^\d+$') { $pubKey = $keys[[int]$pick - 1].FullName } else { $pubKey = $pick }
+    }
+    else {
+        Write-Host "No keys found in $HOME\.ssh."
+        $pubKey = Read-Host "Full path of your existing public key (the .pub file)"
+    }
 }
 
-if (-not (Test-Path $pubKey)) {
+if (-not $pubKey -or -not (Test-Path $pubKey)) {
     Write-Host "Public key not found: $pubKey"
     exit
 }
@@ -45,7 +56,43 @@ else {
 }
 Write-Host "Public IP $myIp saved to terraform\stacks\network\terraform.tfvars"
 
-# 3. Azure sign-in
+# 3. Shared settings for every stack: name prefix and project name
+$common     = "$PSScriptRoot\..\..\terraform\common.tfvars"
+$oldPrefix  = ""
+$oldProject = "db-identity-platform-lab"
+if (Test-Path $common) {
+    $m = Select-String -Path $common -Pattern '^\s*name_prefix\s*=\s*"(.+)"'
+    if ($m) { $oldPrefix = $m.Matches[0].Groups[1].Value }
+    $m = Select-String -Path $common -Pattern '^\s*project\s*=\s*"(.+)"'
+    if ($m) { $oldProject = $m.Matches[0].Groups[1].Value }
+}
+
+Write-Host ""
+do {
+    if ($oldPrefix) { $prefix = Read-Host "Name prefix, 3 to 6 lowercase letters (press Enter to keep $oldPrefix)" }
+    else { $prefix = Read-Host "Name prefix, 3 to 6 lowercase letters" }
+    if (-not $prefix) { $prefix = $oldPrefix }
+    $valid = $prefix -cmatch '^[a-z]{3,6}$'
+    if (-not $valid) { Write-Host "Use 3 to 6 lowercase letters only, for example dipl." -ForegroundColor Yellow }
+} until ($valid)
+
+if ($oldPrefix -and $prefix -ne $oldPrefix) {
+    Write-Host "Changing the prefix renames every resource, so Terraform will delete and recreate them." -ForegroundColor Yellow
+    Write-Host "Only do this when nothing is built (VMs and network removed)." -ForegroundColor Yellow
+    $confirm = Read-Host "Type yes to change $oldPrefix to $prefix"
+    if ($confirm -ne "yes") {
+        $prefix = $oldPrefix
+        Write-Host "Keeping $oldPrefix."
+    }
+}
+
+$project = Read-Host "Project name (press Enter to keep $oldProject)"
+if (-not $project) { $project = $oldProject }
+
+Set-Content -Path $common -Value @("name_prefix = `"$prefix`"", "project     = `"$project`"")
+Write-Host "Name prefix $prefix and project $project saved to terraform\common.tfvars"
+
+# 4. Azure sign-in
 az account show -o none 2>$null
 if ($LASTEXITCODE -eq 0) {
     Write-Host "Already signed in to Azure."
@@ -54,7 +101,7 @@ else {
     az login -o none
 }
 
-# 4. Subscription
+# 5. Subscription
 Write-Host ""
 Write-Host "Your subscriptions:"
 az account list --query "[].name" -o tsv
@@ -63,7 +110,7 @@ if ($sub) { az account set --subscription "$sub" }
 $current = az account show --query name -o tsv
 Write-Host "Using subscription: $current"
 
-# 5. Save the subscription for Terraform, for all new PowerShell windows
+# 6. Save the subscription for Terraform, for all new PowerShell windows
 $subId = az account show --query id -o tsv
 [Environment]::SetEnvironmentVariable("ARM_SUBSCRIPTION_ID", $subId, "User")
 Write-Host ""

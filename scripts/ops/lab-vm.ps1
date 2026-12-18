@@ -1,6 +1,13 @@
 # Purpose: stop or start lab VMs (Linux or Windows), and update the laptop IP in the access rule.
 
 $stackPath = "$PSScriptRoot\..\..\terraform\stacks\network"
+$common    = "$PSScriptRoot\..\..\terraform\common.tfvars"
+
+if (-not (Test-Path $common)) {
+    Write-Host "terraform\common.tfvars not found. Run setup-workstation.ps1 first." -ForegroundColor Red
+    exit 1
+}
+$project = (Select-String -Path $common -Pattern '^\s*project\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 
 while ($true) {
     Write-Host ""
@@ -13,8 +20,34 @@ while ($true) {
     }
 
     if ($choice -eq "0" -or $choice -eq "1") {
-        $rg  = Read-Host "Resource group name"
-        $vms = (Read-Host "VM name(s), separated by commas") -split "," | ForEach-Object { $_.Trim() }
+        # Pick a resource group
+        $groups = @(az group list --query "[?tags.project=='$project'].name" -o tsv)
+        if ($groups.Count -eq 0) {
+            Write-Host "No resource groups found for project $project." -ForegroundColor Yellow
+            continue
+        }
+        Write-Host ""
+        Write-Host "Resource groups:"
+        for ($i = 0; $i -lt $groups.Count; $i++) { Write-Host "  $($i + 1). $($groups[$i])" }
+        $g  = Read-Host "Select a resource group"
+        $rg = $groups[[int]$g - 1]
+
+        # Pick the VMs
+        $vmList = @(az vm list -g $rg -d --query "[].{name:name, state:powerState}" -o json | ConvertFrom-Json)
+        if ($vmList.Count -eq 0) {
+            Write-Host "No VMs found in $rg." -ForegroundColor Yellow
+            continue
+        }
+        Write-Host ""
+        Write-Host "VMs in ${rg}:"
+        for ($i = 0; $i -lt $vmList.Count; $i++) { Write-Host "  $($i + 1). $($vmList[$i].name)   ($($vmList[$i].state))" }
+        $pick = Read-Host "Select VMs (numbers separated by commas, or all)"
+
+        if ($pick -eq "all") {
+            $vms = $vmList.name
+        } else {
+            $vms = $pick -split "," | ForEach-Object { $vmList[[int]$_.Trim() - 1].name }
+        }
 
         foreach ($vm in $vms) {
             if ($choice -eq "0") {
@@ -54,7 +87,7 @@ while ($true) {
         }
 
         Write-Host "Public IP changed from $ruleIp to $newIp. Updating the access rule."
-        terraform plan "-var-file=network.tfvars" "-var=admin_source_ip=$newIp" "-out=tfplan"
+        terraform plan "-var-file=$common" "-var-file=network.tfvars" "-var=admin_source_ip=$newIp" "-out=tfplan"
         if ($LASTEXITCODE -ne 0) {
             Write-Host "Plan failed. Nothing changed." -ForegroundColor Red
             Pop-Location
