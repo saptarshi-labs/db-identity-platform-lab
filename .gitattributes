@@ -8,3 +8,6 @@
 *.tf text eol=if
 *.tfvars text eol=if
 *.hcl text eol=if
+
+# Linux files
+*.sh text eol=lf
