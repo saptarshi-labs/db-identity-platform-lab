@@ -1,0 +1,55 @@
+#Data disks
+- name: Install XFS tools
+  ansible.builtin.apt:
+    name: xfsprogs
+    state: present
+
+- name: Format data disks
+  community.general.filesystem:
+    dev: "/dev/disk/azure/scsi1/lun{{item.lun}}"
+    fstype: "{{common_fs_type}}"
+  loop: "{{common_disks}}"
+
+- name: Mount data disks
+  ansible.posix.mount:
+    path: "{{item.mount}}"
+    src: "/dev/disk/azure/scsi1/lun{{item.lun}}"
+    fstype: "{{common_fs_type}}"
+    opts: defaults,nofail,noatime
+    state: mounted
+  loop: "{{common_disks}}"
+
+#Swap memory
+- name: Create swap file
+  ansible.builtin.command: "fallocate -l {{common_swap_size_mb}}M {{common_swap_file}}"
+  args:
+    creates: "{{common_swap_file}}"
+  register: swap_file
+
+- name: Set swap file permissions
+  ansible.builtin.file:
+    path: "{{common_swap_file}}"
+    mode: "0600"
+  when: not (ansible_check_mode and swap_file.changed)
+
+- name: Format swap file
+  ansible.builtin.command: "mkswap {{common_swap_file}}"
+  when: swap_file.changed
+
+- name: Turn on swap
+  ansible.builtin.command: "swapon {{common_swap_file}}"
+  when: swap_file.changed
+
+- name: Keep swap on after reboot
+  ansible.posix.mount:
+    path: none
+    src: "{{common_swap_file}}"
+    fstype: swap
+    opts: sw
+    state: present
+
+- name: Set swappiness
+  ansible.posix.sysctl:
+    name: vm.swappiness
+    value: "{{common_swappiness}}"
+    state: present

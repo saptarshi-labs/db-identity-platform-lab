@@ -1,0 +1,12 @@
+# Data disks: Azure LUN number and where to mount it
+common_disks:
+  - { lun: 0, mount: /data }
+  - { lun: 1, mount: /logs }
+
+# File system for the data disks
+common_fs_type: xfs
+
+# Swap file
+common_swap_file: /swapfile
+common_swap_size_mb: 2048
+common_swappiness: 1
