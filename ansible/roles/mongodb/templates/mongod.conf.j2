@@ -1,0 +1,42 @@
+# {{ ansible_managed }}
+
+storage:
+  dbPath: {{mongodb_data_dir}}
+  directoryPerDB: {{mongodb_directory_per_db | lower}}
+{% if mongodb_cache_size_gb %}
+  wiredTiger:
+    engineConfig:
+      cacheSizeGB: {{mongodb_cache_size_gb}}
+{% endif %}
+
+systemLog:
+  destination: file
+  path: {{mongodb_log_dir}}/mongod.log
+  logAppend: true
+
+net:
+  port: {{mongodb_port}}
+  bindIp: {{mongodb_bind_ip}}
+
+processManagement:
+  timeZoneInfo: /usr/share/zoneinfo
+
+security:
+  authorization: enabled
+  keyFile: {{mongodb_keyfile}}
+
+setParameter:
+  authenticationMechanisms: {{mongodb_auth_mechanisms}}
+
+{% if mongodb_audit_enabled %}
+auditLog:
+  destination: file
+  format: JSON
+  path: {{mongodb_audit_file}}
+
+{% endif %}
+operationProfiling:
+  slowOpThresholdMs: {{mongodb_slow_op_ms}}
+
+replication:
+  replSetName: {{mongodb_replset_name}}

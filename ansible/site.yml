@@ -3,3 +3,10 @@
   become: true
   roles:
     - common
+
+- name: MongoDB servers
+  hosts: mongodb
+  become: true
+  roles:
+    - mongodb
+  

@@ -1,0 +1,178 @@
+# Secrets
+- name: Load secrets for this environment
+  ansible.builtin.include_vars:
+    file: "{{playbook_dir}}/secrets/vault_{{lab_env}}.yml"
+
+# Install
+- name: Create the apt keyrings folder
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Add MongoDB signing key
+  ansible.builtin.get_url:
+    url: "https://pgp.mongodb.com/server-{{mongodb_version}}.asc"
+    dest: "/etc/apt/keyrings/mongodb-server-{{mongodb_version}}.asc"
+    mode: "0644"
+
+- name: Add MongoDB Enterprise repository
+  ansible.builtin.apt_repository:
+    repo: "deb [arch=amd64,arm64 signed-by=/etc/apt/keyrings/mongodb-server-{{mongodb_version}}.asc] https://repo.mongodb.com/apt/ubuntu {{ansible_distribution_release}}/mongodb-enterprise/{{mongodb_version}} multiverse"
+    filename: "mongodb-enterprise-{{mongodb_version}}"
+    state: present
+
+- name: Install MongoDB and pip
+  ansible.builtin.apt:
+    name:
+      - "{{mongodb_package}}"
+      - python3-pip
+    state: present
+    update_cache: true
+
+- name: Install the Python driver used by Ansible's MongoDB modules
+  ansible.builtin.pip:
+    name: pymongo
+    state: present
+
+# OS settings
+
+- name: Add service to set transparent huge pages
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/mongodb-thp.service
+    content: |
+      [Unit]
+      Description=Set transparent huge pages for MongoDB
+      Before=mongod.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/bin/sh -c 'echo {{mongodb_thp}} > /sys/kernel/mm/transparent_hugepage/enabled && echo {{mongodb_thp}} > /sys/kernel/mm/transparent_hugepage/defrag'
+
+      [Install]
+      WantedBy=multi-user.target
+    mode: "0644"
+  register: thp_unit
+
+- name: Apply transparent huge pages setting now and at every boot
+  ansible.builtin.systemd:
+    name: mongodb-thp
+    enabled: true
+    state: "{{'restarted' if thp_unit.changed else 'started'}}"
+    daemon_reload: true
+
+# Folders, keyfile, config
+
+- name: Create data and log folders
+  ansible.builtin.file:
+    path: "{{item}}"
+    state: directory
+    owner: mongodb
+    group: mongodb
+    mode: "0750"
+  loop:
+    - "{{mongodb_data_dir}}"
+    - "{{mongodb_log_dir}}"
+
+- name: Write replica set keyfile
+  ansible.builtin.copy:
+    content: "{{vault_mongodb_keyfile}}"
+    dest: "{{mongodb_keyfile}}"
+    owner: mongodb
+    group: mongodb
+    mode: "0400"
+  no_log: true
+  notify: Restart mongod
+
+- name: Write mongod.conf
+  ansible.builtin.template:
+    src: mongod.conf.j2
+    dest: /etc/mongod.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart mongod
+
+- name: Rotate MongoDB logs daily
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/mongodb
+    content: |
+      {{mongodb_log_dir}}/*.log {{mongodb_log_dir}}/*.json {
+          daily
+          rotate {{mongodb_log_keep_days}}
+          compress
+          delaycompress
+          missingok
+          notifempty
+          copytruncate
+      }
+    mode: "0644"
+
+- name: Delete old audit files that MongoDB renames at each restart
+  ansible.builtin.cron:
+    name: mongodb audit cleanup
+    special_time: daily
+    job: "find {{mongodb_log_dir}} -name 'audit.json.20*' -mtime +{{mongodb_log_keep_days}} -delete"
+
+# Start
+
+- name: Start mongod and enable it at boot
+  ansible.builtin.systemd:
+    name: mongod
+    state: started
+    enabled: true
+
+- name: Run any pending restart now
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for mongod to accept connections
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{mongodb_port}}"
+    timeout: 60
+
+# Replica set and first admin user
+
+- name: Check whether the admin user already exists
+  ansible.builtin.command:
+    argv:
+      - mongosh
+      - --quiet
+      - "mongodb://localhost:{{mongodb_port}}/admin?directConnection=true"
+      - --eval
+      - "db.auth('{{mongodb_admin_user}}', process.env.MONGO_ADMIN_PASSWORD)"
+  environment:
+    MONGO_ADMIN_PASSWORD: "{{vault_mongodb_admin_password}}"
+  register: admin_check
+  failed_when: false
+  changed_when: false
+  no_log: true
+
+- name: Initiate the replica set
+  community.mongodb.mongodb_replicaset:
+    login_host: localhost
+    login_port: "{{mongodb_port}}"
+    replica_set: "{{mongodb_replset_name}}"
+    members:
+      - "{{ansible_default_ipv4.address}}:{{mongodb_port}}"
+    validate: false
+  when: admin_check.rc != 0
+
+- name: Create the first admin user as localhost exception
+  ansible.builtin.command:
+    argv:
+      - mongosh
+      - --quiet
+      - "mongodb://localhost:{{mongodb_port}}/admin?directConnection=true"
+      - --eval
+      - "db.createUser({user: '{{mongodb_admin_user}}', pwd: process.env.MONGO_ADMIN_PASSWORD, roles: ['root']})"
+  environment:
+    MONGO_ADMIN_PASSWORD: "{{vault_mongodb_admin_password}}"
+  register: admin_user
+  until: admin_user.rc == 0
+  retries: 10
+  delay: 5
+  no_log: true
+  when: admin_check.rc != 0
+  

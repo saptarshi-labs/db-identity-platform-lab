@@ -1,0 +1,36 @@
+# Version and edition
+mongodb_version: "7.0"
+mongodb_package: mongodb-enterprise
+
+# Transparent huge pages
+mongodb_thp: never
+
+# Network
+mongodb_port: 27017
+mongodb_bind_ip: "127.0.0.1,{{ ansible_default_ipv4.address }}"
+
+# Paths
+mongodb_data_dir: /data/mongodb
+mongodb_log_dir: /logs/mongodb
+mongodb_keyfile: /etc/mongod-keyfile
+
+# Storage
+mongodb_directory_per_db: true
+mongodb_cache_size_gb: ""
+
+# Login methods
+mongodb_auth_mechanisms: SCRAM-SHA-256
+
+# Audit log
+mongodb_audit_enabled: true
+mongodb_audit_file: "{{ mongodb_log_dir }}/audit.json"
+mongodb_log_keep_days: 7
+
+# Queries slower
+mongodb_slow_op_ms: 100
+
+# Replica set
+mongodb_replset_name: "{{ lab_prefix }}-{{ lab_env }}-rs"
+
+# First admin user
+mongodb_admin_user: "{{ lab_prefix }}_mongo_admin"
