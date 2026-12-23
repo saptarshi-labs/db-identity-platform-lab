@@ -1,0 +1,136 @@
+# Read-only checks for the database servers
+
+- name: Validate common setup on database servers
+  hosts: databases
+  become: true
+  tasks:
+    - name: Load the common role's expected values
+      ansible.builtin.include_vars:
+        file: roles/common/defaults/main.yml
+
+    - name: Check data disks are mounted with the right file system
+      ansible.builtin.assert:
+        that:
+          - ansible_mounts | selectattr('mount', 'equalto', item.mount) | list | length == 1
+          - (ansible_mounts | selectattr('mount', 'equalto', item.mount) | first).fstype == common_fs_type
+        fail_msg: "{{item.mount}} is not mounted with {{common_fs_type}}"
+        success_msg: "{{item.mount}} is mounted with {{common_fs_type}}"
+      loop: "{{common_disks}}"
+
+    - name: Check swap is on and the right size
+      ansible.builtin.assert:
+        that: ansible_swaptotal_mb >= common_swap_size_mb * 0.9
+        fail_msg: "Swap is {{ansible_swaptotal_mb}} MB, expected about {{common_swap_size_mb}} MB"
+        success_msg: "Swap is {{ansible_swaptotal_mb}} MB"
+
+    - name: Read swappiness
+      ansible.builtin.command: sysctl -n vm.swappiness
+      register: swappiness
+      changed_when: false
+
+    - name: Check swappiness
+      ansible.builtin.assert:
+        that: swappiness.stdout | int == common_swappiness | int
+        fail_msg: "vm.swappiness is {{swappiness.stdout}}, expected {{common_swappiness}}"
+        success_msg: "vm.swappiness is {{swappiness.stdout}}"
+
+- name: Validate MongoDB servers
+  hosts: mongodb
+  become: true
+  tasks:
+    - name: Load the MongoDB role's expected values and this environment's secrets
+      ansible.builtin.include_vars:
+        file: "{{item}}"
+      loop:
+        - roles/mongodb/defaults/main.yml
+        - "secrets/vault_{{ lab_env }}.yml"
+      no_log: true
+
+    - name: Read service states
+      ansible.builtin.service_facts:
+
+    - name: Check mongod is running
+      ansible.builtin.assert:
+        that: ansible_facts.services['mongod.service'].state == 'running'
+        fail_msg: "mongod is not running"
+        success_msg: "mongod is running"
+
+    - name: Read transparent huge pages setting
+      ansible.builtin.command: cat /sys/kernel/mm/transparent_hugepage/enabled
+      register: thp
+      changed_when: false
+
+    - name: Check transparent huge pages
+      ansible.builtin.assert:
+        that: "'[' + mongodb_thp + ']' in thp.stdout"
+        fail_msg: "Transparent huge pages is '{{thp.stdout}}', expected [{{mongodb_thp}}]"
+        success_msg: "Transparent huge pages is [{{mongodb_thp}}]"
+
+    - name: Look for the log rotation rule and the audit log
+      ansible.builtin.stat:
+        path: "{{item}}"
+      loop:
+        - /etc/logrotate.d/mongodb
+        - "{{mongodb_audit_file}}"
+      register: files
+
+    - name: Check they exist
+      ansible.builtin.assert:
+        that: item.stat.exists
+        fail_msg: "{{item.item}} is missing"
+        success_msg: "{{item.item}} exists"
+      loop: "{{files.results}}"
+      loop_control:
+        label: "{{item.item}}"
+
+    - name: Log in as admin from the control machine and read the replica set
+      ansible.builtin.command:
+        argv:
+          - mongosh
+          - --quiet
+          - "mongodb://{{ansible_default_ipv4.address}}:{{mongodb_port}}/admin?directConnection=true"
+          - --eval
+          - >-
+            db.getSiblingDB('admin').auth('{{mongodb_admin_user}}', process.env.MONGO_ADMIN_PASSWORD);
+            const s = rs.status();
+            print(JSON.stringify({set: s.set, members: s.members.length, primaries: s.members.filter(m => m.stateStr == 'PRIMARY').length}))
+      environment:
+        MONGO_ADMIN_PASSWORD: "{{vault_mongodb_admin_password}}"
+      register: rs_info
+      changed_when: false
+      delegate_to: localhost
+      become: false
+      run_once: true
+      no_log: true
+
+    - name: Check the replica set
+      ansible.builtin.assert:
+        that:
+          - (rs_info.stdout | from_json).set == mongodb_replset_name
+          - (rs_info.stdout | from_json).members == groups['mongodb'] | length
+          - (rs_info.stdout | from_json).primaries == 1
+        fail_msg: "Replica set is {{rs_info.stdout}}, expected {{mongodb_replset_name}} with {{groups['mongodb'] | length}} members and 1 primary"
+        success_msg: "Replica set {{mongodb_replset_name}}: {{groups['mongodb'] | length}} members, 1 primary, admin login works"
+      run_once: true
+
+    - name: Try a command without logging in, from the control machine
+      ansible.builtin.command:
+        argv:
+          - mongosh
+          - --quiet
+          - "mongodb://{{ansible_default_ipv4.address}}:{{mongodb_port}}/admin?directConnection=true"
+          - --eval
+          - "db.adminCommand({listDatabases: 1})"
+      register: no_auth
+      changed_when: false
+      failed_when: false
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    - name: Check access without a password is refused
+      ansible.builtin.assert:
+        that: "'requires authentication' in (no_auth.stdout + no_auth.stderr)"
+        fail_msg: "A command without a password was not refused"
+        success_msg: "Access without a password is refused"
+      run_once: true
