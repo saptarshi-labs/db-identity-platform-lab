@@ -1,12 +1,21 @@
 - name: Common setup for database servers
   hosts: databases
   become: true
+  tags: common
   roles:
     - common
 
 - name: MongoDB servers
   hosts: mongodb
   become: true
+  tags: mongodb
   roles:
     - mongodb
+  
+- name: PostgreSQL servers
+  hosts: postgresql
+  become: true
+  tags: postgresql
+  roles:
+    - postgresql
   

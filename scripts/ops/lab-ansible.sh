@@ -1,5 +1,5 @@
 #!/bin/bash
-# Deploys and validates the lab with Ansible from the control machine (run: bash scripts/ops/lab-ansible.sh).
+# Deploys and validates the lab with Ansible from the control machine
 
 cd "$(dirname "$0")/../../ansible" || exit 1
 LOG_DIR=~/ansible-logs
@@ -19,12 +19,12 @@ if [ -z "$pick" ] || [ ! -f "$inv" ]; then
 fi
 env_name=$(basename "$inv" .yml)
 
-# Starting deployment
+# Deploy to all servers (no group given) or to one group, in a fixed safe order
 deploy() {
     group="$1"
     if [ -n "$group" ]; then
         scope="$group"
-        limit=(--limit "$group")
+        limit=(--limit "$group" --tags "common,$group")
         log="$LOG_DIR/$env_name-redeploy-$group-$(date +%F-%H%M).log"
     else
         scope="all"

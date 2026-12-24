@@ -1,0 +1,23 @@
+postgresql_version: "16"
+postgresql_cluster_name: main
+postgresql_port: 5432
+postgresql_listen_addresses: "localhost,{{ansible_default_ipv4.address}}"
+
+postgresql_data_dir: /data/postgresql
+postgresql_log_dir: /logs/postgresql
+postgresql_conf_dir: "/etc/postgresql/{{postgresql_version}}/{{postgresql_cluster_name}}"
+
+postgresql_max_connections: 100
+postgresql_shared_buffers: 128MB
+
+postgresql_password_encryption: scram-sha-256
+postgresql_allowed_networks:
+  - "{{ansible_default_ipv4.network}}/{{ansible_default_ipv4.prefix}}"
+
+postgresql_log_connections: true
+postgresql_slow_query_ms: 100
+
+postgresql_audit_enabled: true
+postgresql_audit_classes: "ddl,role"
+
+postgresql_admin_user: "{{lab_prefix}}_pg_admin"

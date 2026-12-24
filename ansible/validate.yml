@@ -3,6 +3,7 @@
 - name: Validate common setup on database servers
   hosts: databases
   become: true
+  tags: common
   tasks:
     - name: Load the common role's expected values
       ansible.builtin.include_vars:
@@ -37,6 +38,7 @@
 - name: Validate MongoDB servers
   hosts: mongodb
   become: true
+  tags: mongodb
   tasks:
     - name: Load the MongoDB role's expected values and this environment's secrets
       ansible.builtin.include_vars:
@@ -134,3 +136,107 @@
         fail_msg: "A command without a password was not refused"
         success_msg: "Access without a password is refused"
       run_once: true
+
+- name: Validate PostgreSQL servers
+  hosts: postgresql
+  become: true
+  tags: postgresql
+  tasks:
+    - name: Load the PostgreSQL role's expected values and this environment's secrets
+      ansible.builtin.include_vars:
+        file: "{{item}}"
+      loop:
+        - roles/postgresql/defaults/main.yml
+        - "secrets/vault_{{lab_env}}.yml"
+      no_log: true
+
+    - name: Read service states
+      ansible.builtin.service_facts:
+
+    - name: Check PostgreSQL is running
+      ansible.builtin.assert:
+        that: ansible_facts.services['postgresql@' + postgresql_version + '-' + postgresql_cluster_name + '.service'].state == 'running'
+        fail_msg: "PostgreSQL is not running"
+        success_msg: "PostgreSQL is running"
+
+    - name: Read the main settings
+      ansible.builtin.command:
+        argv:
+          - psql
+          - -p
+          - "{{postgresql_port}}"
+          - -At
+          - -F
+          - "|"
+          - -c
+          - "select current_setting('data_directory'), current_setting('data_checksums'), current_setting('password_encryption'), current_setting('shared_preload_libraries'), (select count(*) from pg_extension where extname = 'pgaudit')"
+      become_user: postgres
+      register: pg_settings
+      changed_when: false
+
+    - name: Check the settings
+      ansible.builtin.assert:
+        that:
+          - pg_settings.stdout.split('|')[0] == postgresql_data_dir + '/' + postgresql_version + '/' + postgresql_cluster_name
+          - pg_settings.stdout.split('|')[1] == 'on'
+          - pg_settings.stdout.split('|')[2] == postgresql_password_encryption
+          - not postgresql_audit_enabled or 'pgaudit' in pg_settings.stdout.split('|')[3]
+          - not postgresql_audit_enabled or pg_settings.stdout.split('|')[4] == '1'
+        fail_msg: "Unexpected settings: {{pg_settings.stdout}}"
+        success_msg: "Data on {{pg_settings.stdout.split('|')[0]}}, checksums on, {{postgresql_password_encryption}} passwords, pgaudit active"
+
+    - name: Look for the log files
+      ansible.builtin.find:
+        paths: "{{postgresql_log_dir}}"
+        patterns: "postgresql-*.log"
+      register: pg_logs
+
+    - name: Check logs are written to the log disk
+      ansible.builtin.assert:
+        that: pg_logs.matched > 0
+        fail_msg: "No PostgreSQL log files in {{postgresql_log_dir}}"
+        success_msg: "{{pg_logs.matched}} log file(s) in {{postgresql_log_dir}}"
+
+    - name: Log in as admin from the control machine
+      ansible.builtin.command:
+        argv:
+          - psql
+          - "host={{ansible_default_ipv4.address}} port={{postgresql_port}} user={{postgresql_admin_user}} dbname=postgres"
+          - -At
+          - -c
+          - "select current_user"
+      environment:
+        PGPASSWORD: "{{vault_postgresql_admin_password}}"
+      register: pg_admin_login
+      changed_when: false
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+    - name: Check the admin login
+      ansible.builtin.assert:
+        that: pg_admin_login.stdout == postgresql_admin_user
+        fail_msg: "Admin login from the control machine failed"
+        success_msg: "Admin login works"
+
+    - name: Try to log in without a password, from the control machine
+      ansible.builtin.command:
+        argv:
+          - psql
+          - -w
+          - "host={{ansible_default_ipv4.address}} port={{postgresql_port}} user={{postgresql_admin_user}} dbname=postgres"
+          - -c
+          - "select 1"
+      register: pg_no_password
+      changed_when: false
+      failed_when: false
+      delegate_to: localhost
+      become: false
+
+    - name: Check access without a password is refused
+      ansible.builtin.assert:
+        that:
+          - pg_no_password.rc != 0
+          - "'no password supplied' in pg_no_password.stderr"
+        fail_msg: "PostgreSQL accepted a login without a password"
+        success_msg: "Access without a password is refused"

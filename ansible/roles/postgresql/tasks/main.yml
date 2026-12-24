@@ -1,0 +1,120 @@
+- name: Load secrets for this environment
+  ansible.builtin.include_vars:
+    file: "{{playbook_dir}}/secrets/vault_{{lab_env}}.yml"
+  no_log: true
+
+- name: Create the apt keyrings folder
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Download the PostgreSQL signing key
+  ansible.builtin.get_url:
+    url: https://www.postgresql.org/media/keys/ACCC4CF8.asc
+    dest: /etc/apt/keyrings/postgresql.asc
+    mode: "0644"
+
+- name: Add the PostgreSQL repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/postgresql.asc] https://apt.postgresql.org/pub/repos/apt {{ansible_distribution_release}}-pgdg main"
+    filename: pgdg
+    state: present
+
+- name: Install postgresql-common
+  ansible.builtin.apt:
+    name: postgresql-common
+    state: present
+
+- name: Stop the package from creating a cluster by itself
+  ansible.builtin.lineinfile:
+    path: /etc/postgresql-common/createcluster.conf
+    regexp: '^#?\s*create_main_cluster'
+    line: "create_main_cluster = false"
+
+- name: Install PostgreSQL, pgaudit and helpers
+  ansible.builtin.apt:
+    name:
+      - "postgresql-{{postgresql_version}}"
+      - "postgresql-{{postgresql_version}}-pgaudit"
+      - python3-psycopg2
+      - acl
+    state: present
+
+- name: Create the data and log folders
+  ansible.builtin.file:
+    path: "{{item}}"
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: "0750"
+  loop:
+    - "{{postgresql_data_dir}}"
+    - "{{postgresql_log_dir}}"
+
+- name: Create the cluster on the data disk
+  ansible.builtin.command:
+    argv:
+      - pg_createcluster
+      - "{{postgresql_version}}"
+      - "{{postgresql_cluster_name}}"
+      - -d
+      - "{{postgresql_data_dir}}/{{postgresql_version}}/{{postgresql_cluster_name}}"
+      - -p
+      - "{{postgresql_port}}"
+      - --
+      - --data-checksums
+    creates: "{{postgresql_conf_dir}}/postgresql.conf"
+
+- name: Write the lab settings
+  ansible.builtin.template:
+    src: lab.conf.j2
+    dest: "{{postgresql_conf_dir}}/conf.d/lab.conf"
+    owner: postgres
+    group: postgres
+    mode: "0644"
+  notify: Restart PostgreSQL
+
+- name: Write the login rules
+  ansible.builtin.template:
+    src: pg_hba.conf.j2
+    dest: "{{postgresql_conf_dir}}/pg_hba.conf"
+    owner: postgres
+    group: postgres
+    mode: "0640"
+  notify: Reload PostgreSQL
+
+- name: Start and enable PostgreSQL
+  ansible.builtin.systemd:
+    name: "postgresql@{{postgresql_version}}-{{postgresql_cluster_name}}"
+    state: started
+    enabled: true
+
+- name: Apply any pending restart or reload
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for PostgreSQL to accept connections
+  ansible.builtin.wait_for:
+    port: "{{postgresql_port}}"
+    timeout: 60
+
+- name: Create the admin user
+  community.postgresql.postgresql_user:
+    name: "{{postgresql_admin_user}}"
+    password: "{{vault_postgresql_admin_password}}"
+    role_attr_flags: SUPERUSER
+    no_password_changes: true
+    port: "{{postgresql_port}}"
+  become_user: postgres
+  no_log: true
+
+- name: Enable pgaudit in the postgres and template1 databases
+  community.postgresql.postgresql_ext:
+    name: pgaudit
+    db: "{{item}}"
+    port: "{{postgresql_port}}"
+  loop:
+    - postgres
+    - template1
+  become_user: postgres
+  when: postgresql_audit_enabled

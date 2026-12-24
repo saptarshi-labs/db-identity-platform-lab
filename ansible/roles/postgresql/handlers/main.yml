@@ -1,0 +1,9 @@
+- name: Restart PostgreSQL
+  ansible.builtin.systemd:
+    name: "postgresql@{{postgresql_version}}-{{postgresql_cluster_name}}"
+    state: restarted
+
+- name: Reload PostgreSQL
+  ansible.builtin.systemd:
+    name: "postgresql@{{postgresql_version}}-{{postgresql_cluster_name}}"
+    state: reloaded
