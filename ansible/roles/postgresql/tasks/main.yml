@@ -1,8 +1,10 @@
+# Secrets
 - name: Load secrets for this environment
   ansible.builtin.include_vars:
     file: "{{playbook_dir}}/secrets/vault_{{lab_env}}.yml"
   no_log: true
 
+# Install
 - name: Create the apt keyrings folder
   ansible.builtin.file:
     path: /etc/apt/keyrings
@@ -25,6 +27,7 @@
   ansible.builtin.apt:
     name: postgresql-common
     state: present
+    lock_timeout: 600
 
 - name: Stop the package from creating a cluster by itself
   ansible.builtin.lineinfile:
@@ -40,7 +43,9 @@
       - python3-psycopg2
       - acl
     state: present
+    lock_timeout: 600
 
+# Folders, keyfile, config
 - name: Create the data and log folders
   ansible.builtin.file:
     path: "{{item}}"
@@ -84,6 +89,7 @@
     mode: "0640"
   notify: Reload PostgreSQL
 
+# Start
 - name: Start and enable PostgreSQL
   ansible.builtin.systemd:
     name: "postgresql@{{postgresql_version}}-{{postgresql_cluster_name}}"
@@ -98,6 +104,7 @@
     port: "{{postgresql_port}}"
     timeout: 60
 
+# First admin user & Audit
 - name: Create the admin user
   community.postgresql.postgresql_user:
     name: "{{postgresql_admin_user}}"

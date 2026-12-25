@@ -1,0 +1,139 @@
+# Secrets
+- name: Load secrets for this environment
+  ansible.builtin.include_vars:
+    file: "{{playbook_dir}}/secrets/vault_{{lab_env}}.yml"
+
+# Install
+- name: Create the apt keyrings folder
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Add Neo4j signing key
+  ansible.builtin.get_url:
+    url: https://debian.neo4j.com/neotechnology.gpg.key
+    dest: /etc/apt/keyrings/neo4j.asc
+    mode: "0644"
+
+- name: Add Neo4j repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/neo4j.asc] https://debian.neo4j.com stable {{neo4j_repo_channel}}"
+    filename: neo4j
+    state: present
+
+- name: Answer the licence question before installing
+  ansible.builtin.debconf:
+    name: "{{neo4j_package}}"
+    question: neo4j/accept-license
+    vtype: select
+    value: "{{neo4j_license}}"
+
+- name: Install Neo4j
+  ansible.builtin.apt:
+    name: "{{neo4j_package}}"
+    state: present
+    update_cache: true
+    lock_timeout: 600
+
+# Folders and settings
+- name: Create data and log folders
+  ansible.builtin.file:
+    path: "{{item}}"
+    state: directory
+    owner: neo4j
+    group: neo4j
+    mode: "0750"
+  loop:
+    - "{{neo4j_data_dir}}"
+    - "{{neo4j_log_dir}}"
+
+- name: Set the lab settings in neo4j.conf
+  ansible.builtin.lineinfile:
+    path: /etc/neo4j/neo4j.conf
+    regexp: "^#?{{item.key | regex_escape}}="
+    line: "{{item.key}}={{item.value}}"
+  loop:
+    - {key: server.directories.data, value: "{{neo4j_data_dir}}"}
+    - {key: server.directories.logs, value: "{{neo4j_log_dir}}"}
+    - {key: server.default_listen_address, value: "{{neo4j_listen_address}}"}
+    - {key: server.default_advertised_address, value: "{{neo4j_advertised_address}}"}
+    - {key: server.bolt.listen_address, value: ":{{neo4j_bolt_port}}"}
+    - {key: server.http.listen_address, value: ":{{neo4j_http_port}}"}
+    - {key: server.memory.heap.initial_size, value: "{{neo4j_heap_size}}"}
+    - {key: server.memory.heap.max_size, value: "{{neo4j_heap_size}}"}
+    - {key: server.memory.pagecache.size, value: "{{neo4j_pagecache_size}}"}
+    - {key: dbms.security.auth_enabled, value: "true"}
+  loop_control:
+    label: "{{item.key}}"
+  notify: Restart Neo4j
+
+# Start
+- name: Start Neo4j and enable it at boot
+  ansible.builtin.systemd:
+    name: neo4j
+    state: started
+    enabled: true
+
+- name: Run any pending restart now
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for Neo4j to accept connections
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{neo4j_bolt_port}}"
+    timeout: 120
+
+# First admin user
+- name: Check whether the admin user already exists
+  ansible.builtin.command:
+    argv:
+      - cypher-shell
+      - -a
+      - "bolt://localhost:{{neo4j_bolt_port}}"
+      - -u
+      - "{{neo4j_admin_user}}"
+      - -d
+      - system
+      - "SHOW CURRENT USER"
+  environment:
+    NEO4J_PASSWORD: "{{vault_neo4j_admin_password}}"
+  register: admin_check
+  failed_when: false
+  changed_when: false
+  no_log: true
+
+- name: Change the built-in neo4j user's default password
+  ansible.builtin.command:
+    argv:
+      - cypher-shell
+      - -a
+      - "bolt://localhost:{{neo4j_bolt_port}}"
+      - -u
+      - neo4j
+      - -d
+      - system
+    stdin: "ALTER CURRENT USER SET PASSWORD FROM 'neo4j' TO '{{vault_neo4j_admin_password}}';"
+  environment:
+    NEO4J_PASSWORD: neo4j
+  register: default_password
+  failed_when: false
+  no_log: true
+  when: admin_check.rc != 0
+
+- name: Create the first admin user
+  ansible.builtin.command:
+    argv:
+      - cypher-shell
+      - -a
+      - "bolt://localhost:{{neo4j_bolt_port}}"
+      - -u
+      - neo4j
+      - -d
+      - system
+    stdin: "CREATE USER `{{neo4j_admin_user}}` IF NOT EXISTS SET PASSWORD '{{vault_neo4j_admin_password}}' CHANGE NOT REQUIRED; GRANT ROLE admin TO `{{neo4j_admin_user}}`;"
+  environment:
+    NEO4J_PASSWORD: "{{vault_neo4j_admin_password}}"
+  no_log: true
+  when: admin_check.rc != 0
+  

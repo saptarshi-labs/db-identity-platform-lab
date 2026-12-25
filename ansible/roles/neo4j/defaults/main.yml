@@ -1,0 +1,21 @@
+# Version and edition
+neo4j_repo_channel: "5"
+neo4j_package: neo4j-enterprise
+neo4j_license: "Accept evaluation license"
+
+# Network
+neo4j_listen_address: "0.0.0.0"
+neo4j_advertised_address: "{{ansible_default_ipv4.address}}"
+neo4j_bolt_port: 7687
+neo4j_http_port: 7474
+
+# Paths
+neo4j_data_dir: /data/neo4j
+neo4j_log_dir: /logs/neo4j
+
+# Memory allocation
+neo4j_heap_size: 512m
+neo4j_pagecache_size: 512m
+
+# First admin user
+neo4j_admin_user: "{{lab_prefix}}_neo4j_admin"

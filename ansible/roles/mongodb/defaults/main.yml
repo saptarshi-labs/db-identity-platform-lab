@@ -7,7 +7,7 @@ mongodb_thp: never
 
 # Network
 mongodb_port: 27017
-mongodb_bind_ip: "127.0.0.1,{{ ansible_default_ipv4.address }}"
+mongodb_bind_ip: "127.0.0.1,{{ansible_default_ipv4.address}}"
 
 # Paths
 mongodb_data_dir: /data/mongodb
@@ -23,14 +23,14 @@ mongodb_auth_mechanisms: SCRAM-SHA-256
 
 # Audit log
 mongodb_audit_enabled: true
-mongodb_audit_file: "{{ mongodb_log_dir }}/audit.json"
+mongodb_audit_file: "{{mongodb_log_dir}}/audit.json"
 mongodb_log_keep_days: 7
 
 # Queries slower
 mongodb_slow_op_ms: 100
 
 # Replica set
-mongodb_replset_name: "{{ lab_prefix }}-{{ lab_env }}-rs"
+mongodb_replset_name: "{{lab_prefix}}-{{lab_env}}-rs"
 
 # First admin user
-mongodb_admin_user: "{{ lab_prefix }}_mongo_admin"
+mongodb_admin_user: "{{lab_prefix}}_mongo_admin"

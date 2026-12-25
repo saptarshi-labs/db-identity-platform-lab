@@ -45,7 +45,7 @@
         file: "{{item}}"
       loop:
         - roles/mongodb/defaults/main.yml
-        - "secrets/vault_{{ lab_env }}.yml"
+        - "secrets/vault_{{lab_env}}.yml"
       no_log: true
 
     - name: Read service states
@@ -240,3 +240,97 @@
           - "'no password supplied' in pg_no_password.stderr"
         fail_msg: "PostgreSQL accepted a login without a password"
         success_msg: "Access without a password is refused"
+
+- name: Validate Neo4j servers
+  hosts: neo4j
+  become: true
+  tags: neo4j
+  tasks:
+    - name: Load the Neo4j role's expected values and this environment's secrets
+      ansible.builtin.include_vars:
+        file: "{{item}}"
+      loop:
+        - roles/neo4j/defaults/main.yml
+        - "secrets/vault_{{lab_env}}.yml"
+      no_log: true
+
+    - name: Read service states
+      ansible.builtin.service_facts:
+
+    - name: Check Neo4j is running
+      ansible.builtin.assert:
+        that: ansible_facts.services['neo4j.service'].state == 'running'
+        fail_msg: "Neo4j is not running"
+        success_msg: "Neo4j is running"
+
+    - name: Look for the database folder and the log files
+      ansible.builtin.stat:
+        path: "{{item}}"
+      loop:
+        - "{{neo4j_data_dir}}/databases/neo4j"
+        - "{{neo4j_log_dir}}/debug.log"
+        - "{{neo4j_log_dir}}/security.log"
+      register: neo4j_files
+
+    - name: Check they exist
+      ansible.builtin.assert:
+        that: item.stat.exists
+        fail_msg: "{{item.item}} is missing"
+        success_msg: "{{item.item}} exists"
+      loop: "{{neo4j_files.results}}"
+      loop_control:
+        label: "{{item.item}}"
+
+    - name: Log in as admin from the control machine
+      ansible.builtin.command:
+        argv:
+          - cypher-shell
+          - -a
+          - "bolt://{{ansible_default_ipv4.address}}:{{neo4j_bolt_port}}"
+          - -u
+          - "{{neo4j_admin_user}}"
+          - -d
+          - system
+          - --format
+          - plain
+          - "SHOW CURRENT USER YIELD user, roles RETURN user, roles"
+      environment:
+        NEO4J_PASSWORD: "{{vault_neo4j_admin_password}}"
+      register: neo4j_admin_login
+      changed_when: false
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+    - name: Check the admin login and role
+      ansible.builtin.assert:
+        that:
+          - neo4j_admin_user in neo4j_admin_login.stdout
+          - "'\"admin\"' in neo4j_admin_login.stdout"
+        fail_msg: "Admin login from the control machine failed or the user has no admin role"
+        success_msg: "Admin login works, with the admin role"
+
+    - name: Try the default neo4j password, from the control machine
+      ansible.builtin.command:
+        argv:
+          - cypher-shell
+          - -a
+          - "bolt://{{ansible_default_ipv4.address}}:{{neo4j_bolt_port}}"
+          - -u
+          - neo4j
+          - "RETURN 1"
+      environment:
+        NEO4J_PASSWORD: neo4j
+      register: neo4j_default_login
+      changed_when: false
+      failed_when: false
+      delegate_to: localhost
+      become: false
+
+    - name: Check the default password is refused
+      ansible.builtin.assert:
+        that:
+          - neo4j_default_login.rc != 0
+          - "'authentication failure' in neo4j_default_login.stderr"
+        fail_msg: "Neo4j accepted the default neo4j/neo4j login"
+        success_msg: "The default password is refused"

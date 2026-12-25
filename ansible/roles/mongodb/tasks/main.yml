@@ -29,6 +29,7 @@
       - python3-pip
     state: present
     update_cache: true
+    lock_timeout: 600
 
 - name: Install the Python driver used by Ansible's MongoDB modules
   ansible.builtin.pip:
@@ -36,7 +37,6 @@
     state: present
 
 # OS settings
-
 - name: Add service to set transparent huge pages
   ansible.builtin.copy:
     dest: /etc/systemd/system/mongodb-thp.service
@@ -63,7 +63,6 @@
     daemon_reload: true
 
 # Folders, keyfile, config
-
 - name: Create data and log folders
   ansible.builtin.file:
     path: "{{item}}"
@@ -116,7 +115,6 @@
     job: "find {{mongodb_log_dir}} -name 'audit.json.20*' -mtime +{{mongodb_log_keep_days}} -delete"
 
 # Start
-
 - name: Start mongod and enable it at boot
   ansible.builtin.systemd:
     name: mongod
@@ -133,7 +131,6 @@
     timeout: 60
 
 # Replica set and first admin user
-
 - name: Check whether the admin user already exists
   ansible.builtin.command:
     argv:

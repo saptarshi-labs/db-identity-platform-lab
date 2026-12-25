@@ -19,3 +19,9 @@
   roles:
     - postgresql
   
+- name: Neo4j servers
+  hosts: neo4j
+  become: true
+  tags: neo4j
+  roles:
+    - neo4j

@@ -3,6 +3,7 @@
   ansible.builtin.apt:
     name: xfsprogs
     state: present
+    lock_timeout: 600
 
 - name: Format data disks
   community.general.filesystem:
