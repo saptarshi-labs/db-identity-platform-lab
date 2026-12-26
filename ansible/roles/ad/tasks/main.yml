@@ -1,0 +1,133 @@
+# Secrets
+- name: Load secrets for this environment
+  ansible.builtin.include_vars:
+    file: "{{playbook_dir}}/secrets/vault_{{lab_env}}.yml"
+
+- name: Set up the domain controller
+  become: true
+  become_method: runas
+  become_user: "{{ansible_user}}"
+  vars:
+    ansible_become_password: "{{vault_ad_admin_password}}"
+  block:
+
+    # AD DS and DNS
+    - name: Install AD DS and DNS
+      ansible.windows.win_feature:
+        name:
+          - AD-Domain-Services
+          - DNS
+        include_management_tools: true
+        state: present
+      register: ad_features
+
+    - name: Reboot if the install needs it
+      ansible.windows.win_reboot:
+      when: ad_features.reboot_required
+
+    # Domain
+    - name: Create the domain and promote this server to domain controller
+      microsoft.ad.domain:
+        dns_domain_name: "{{ad_domain_name}}"
+        domain_netbios_name: "{{ad_netbios_name}}"
+        safe_mode_password: "{{vault_ad_dsrm_password}}"
+        install_dns: true
+        reboot: true
+
+    # DNS
+    - name: Forward other DNS names to Azure DNS
+      ansible.windows.win_powershell:
+        parameters:
+          Forwarders: "{{ad_dns_forwarders}}"
+        script: |
+          param([string[]]$Forwarders)
+          $current = @((Get-DnsServerForwarder).IPAddress | ForEach-Object { $_.IPAddressToString })
+          if (($current -join ',') -ne ($Forwarders -join ',')) {
+              Set-DnsServerForwarder -IPAddress $Forwarders
+              $Ansible.Changed = $true
+          }
+          else {
+              $Ansible.Changed = $false
+          }
+
+    # Certificate authority (for LDAPS)
+    - name: Install AD Certificate Services
+      ansible.windows.win_feature:
+        name: ADCS-Cert-Authority
+        include_management_tools: true
+        state: present
+
+    - name: Set up the internal certificate authority
+      ansible.windows.win_powershell:
+        parameters:
+          CaName: "{{ad_ca_name}}"
+        script: |
+          param([string]$CaName)
+          $configured = (Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Services\CertSvc\Configuration' -ErrorAction SilentlyContinue | Measure-Object).Count -gt 0
+          if (-not $configured) {
+              Install-AdcsCertificationAuthority -CAType EnterpriseRootCA -CACommonName $CaName -KeyLength 2048 -HashAlgorithmName SHA256 -ValidityPeriod Years -ValidityPeriodUnits 5 -Force | Out-Null
+              $Ansible.Changed = $true
+          }
+          else {
+              $Ansible.Changed = $false
+          }
+
+    - name: Ask for the domain controller certificate now
+      ansible.windows.win_command: certutil -pulse
+      changed_when: false
+
+    # Directory layout
+    - name: Create the top OU
+      microsoft.ad.ou:
+        name: "{{ad_base_ou}}"
+        path: "{{ad_domain_dn}}"
+        state: present
+
+    - name: Create the OUs under it
+      microsoft.ad.ou:
+        name: "{{item}}"
+        path: "OU={{ad_base_ou}},{{ad_domain_dn}}"
+        state: present
+      loop: "{{ad_child_ous}}"
+
+    # Test users and group
+    - name: Create the test group
+      microsoft.ad.group:
+        name: "{{ad_test_group}}"
+        scope: global
+        path: "OU=Groups,OU={{ad_base_ou}},{{ad_domain_dn}}"
+        state: present
+
+    - name: Create the test users
+      microsoft.ad.user:
+        name: "{{item}}"
+        upn: "{{item}}@{{ad_domain_name}}"
+        password: "{{vault_ad_test_user_password}}"
+        update_password: when_changed
+        password_never_expires: true
+        enabled: true
+        path: "OU=Users,OU={{ad_base_ou}},{{ad_domain_dn}}"
+        groups:
+          add:
+            - "{{ad_test_group}}"
+        state: present
+      loop: "{{ad_test_users}}"
+
+    # CA certificate for the control machine
+    - name: Write the CA certificate in a format Linux can read
+      ansible.windows.win_powershell:
+        parameters:
+          CaName: "{{ad_ca_name}}"
+        script: |
+          param([string]$CaName)
+          $cert = Get-ChildItem Cert:\LocalMachine\Root | Where-Object { $_.Subject -eq "CN=$CaName" -or $_.Subject -like "CN=$CaName,*" } | Select-Object -First 1
+          if (-not $cert) { throw "CA certificate CN=$CaName not found in the trusted root store" }
+          $pem = "-----BEGIN CERTIFICATE-----`n" + [Convert]::ToBase64String($cert.RawData, 'InsertLineBreaks') + "`n-----END CERTIFICATE-----"
+          Set-Content -Path C:\Windows\Temp\lab-ca.crt -Value $pem -Encoding ascii
+          $Ansible.Changed = $false
+
+    - name: Copy the CA certificate to the control machine
+      ansible.builtin.fetch:
+        src: C:\Windows\Temp\lab-ca.crt
+        dest: "{{ad_ca_cert_on_control}}"
+        flat: true

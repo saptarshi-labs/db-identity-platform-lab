@@ -1,0 +1,25 @@
+# Domain
+ad_domain_name: "{{lab_prefix}}.internal"
+ad_netbios_name: "{{lab_prefix | upper}}"
+ad_domain_dn: "DC={{ad_domain_name | replace('.', ',DC=')}}"
+
+# DNS
+ad_dns_forwarders:
+  - 168.63.129.16
+
+# Certificate authority
+ad_ca_name: "{{lab_prefix | upper}}-Lab-CA"
+ad_ca_cert_on_control: "{{lookup('env', 'HOME')}}/lab-certs/{{lab_prefix}}-{{lab_env}}-ca.crt"
+
+# Directory layout
+ad_base_ou: Lab
+ad_child_ous:
+  - Groups
+  - ServiceAccounts
+  - Users
+
+# Test users and group
+ad_test_group: "{{lab_prefix}}-lab-users"
+ad_test_users:
+  - lab.user1
+  - lab.user2

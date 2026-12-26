@@ -1,4 +1,4 @@
-# Read-only checks for the control machine and the database servers
+# Read-only checks for the control machine, the domain controller and the database servers
 
 - name: Validate client tools on the control machine
   hosts: control
@@ -27,6 +27,130 @@
       loop: "{{client_versions.results}}"
       loop_control:
         label: "{{item.item}}"
+
+- name: Validate the Active Directory domain controller
+  hosts: ad
+  become: false
+  tags: ad
+  tasks:
+    - name: Load the AD role's expected values and this environment's secrets
+      ansible.builtin.include_vars:
+        file: "{{item}}"
+      loop:
+        - roles/ad/defaults/main.yml
+        - "secrets/vault_{{ lab_env }}.yml"
+      no_log: true
+
+    - name: Read the domain, services and test group from the domain controller
+      ansible.windows.win_powershell:
+        parameters:
+          Group: "{{ad_test_group}}"
+        script: |
+          param([string]$Group)
+          $Ansible.Changed = $false
+          @{
+              domain   = (Get-ADDomain).DNSRoot
+              services = @(Get-Service NTDS, DNS, CertSvc | Where-Object Status -eq 'Running').Count
+              members  = @(Get-ADGroupMember $Group | Select-Object -ExpandProperty SamAccountName)
+          }
+      become: true
+      become_method: runas
+      become_user: "{{ansible_user}}"
+      vars:
+        ansible_become_password: "{{vault_ad_admin_password}}"
+      register: dc_info
+
+    - name: Check the domain
+      ansible.builtin.assert:
+        that: dc_info.output[0].domain == ad_domain_name
+        fail_msg: "AD: the domain is {{dc_info.output[0].domain | default('missing')}}, expected {{ad_domain_name}}"
+        success_msg: "AD: domain {{ad_domain_name}} is up"
+
+    - name: Check the services
+      ansible.builtin.assert:
+        that: dc_info.output[0].services == 3
+        fail_msg: "AD: only {{dc_info.output[0].services}} of AD DS, DNS and the certificate authority are running"
+        success_msg: "AD: AD DS, DNS and the certificate authority are running"
+
+    - name: Check the test group
+      ansible.builtin.assert:
+        that: (dc_info.output[0].members | sort) == (ad_test_users | sort)
+        fail_msg: "AD: the test group has {{dc_info.output[0].members | join(', ')}}, expected {{ad_test_users | join(', ')}}"
+        success_msg: "AD: the test group has {{ad_test_users | length}} users"
+
+    - name: Check the LDAPS certificate from the control machine
+      ansible.builtin.command:
+        argv:
+          - openssl
+          - s_client
+          - -connect
+          - "{{ansible_host}}:636"
+          - -CAfile
+          - "{{ad_ca_cert_on_control}}"
+          - -verify_return_error
+        stdin: ""
+      register: ldaps_check
+      changed_when: false
+      failed_when: false
+      delegate_to: localhost
+      become: false
+
+    - name: Check LDAPS works with a trusted certificate
+      ansible.builtin.assert:
+        that:
+          - ldaps_check.rc == 0
+          - "'Verify return code: 0 (ok)' in ldaps_check.stdout"
+        fail_msg: "AD: LDAPS is not working, or its certificate is not from the lab CA"
+        success_msg: "AD: LDAPS works, with a certificate from the lab CA"
+
+    - name: Write a temporary Kerberos config on the control machine
+      ansible.builtin.copy:
+        dest: /tmp/lab-krb5.conf
+        content: |
+          [libdefaults]
+              default_realm = {{ad_domain_name | upper}}
+              dns_lookup_kdc = false
+          [realms]
+              {{ad_domain_name | upper}} = {
+                  kdc = {{ansible_host}}
+              }
+        mode: "0644"
+      changed_when: false
+      delegate_to: localhost
+      become: false
+
+    - name: Ask the domain controller for a Kerberos ticket, from the control machine
+      ansible.builtin.command:
+        argv:
+          - kinit
+          - "{{ad_test_users[0]}}@{{ad_domain_name | upper}}"
+        stdin: "{{vault_ad_test_user_password}}"
+      environment:
+        KRB5_CONFIG: /tmp/lab-krb5.conf
+        KRB5CCNAME: /tmp/lab-krb5cc
+      register: kinit_check
+      changed_when: false
+      failed_when: false
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+    - name: Remove the temporary Kerberos files
+      ansible.builtin.file:
+        path: "{{item}}"
+        state: absent
+      loop:
+        - /tmp/lab-krb5.conf
+        - /tmp/lab-krb5cc
+      changed_when: false
+      delegate_to: localhost
+      become: false
+
+    - name: Check the Kerberos ticket
+      ansible.builtin.assert:
+        that: kinit_check.rc == 0
+        fail_msg: "AD: no Kerberos ticket for {{ad_test_users[0]}}"
+        success_msg: "AD: Kerberos ticket issued for {{ad_test_users[0]}}"
 
 - name: Validate common setup on database servers
   hosts: databases

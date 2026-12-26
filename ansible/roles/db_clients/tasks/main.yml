@@ -65,6 +65,7 @@
       - "postgresql-client-{{db_clients_postgresql_version}}"
       - cypher-shell
       - redis-tools
+      - krb5-user
     state: present
     update_cache: true
     lock_timeout: 600

@@ -96,9 +96,14 @@ not_included() {
 # Asks which groups to include and works out the scope of the run
 choose_groups() {
     all_groups=$(ansible-inventory -i "$inv" --graph | grep -o '@[A-Za-z0-9_]*' | tr -d '@' | grep -vxE 'all|ungrouped|databases' | xargs)
+    group_list=($all_groups)
+
     echo ""
-    echo "Groups in this environment: ${all_groups// /, }"
-    read -rp "Groups to include, comma-separated (press Enter for all): " answer
+    echo "Groups in this environment:"
+    for i in "${!group_list[@]}"; do
+        echo "  $((i + 1)). ${group_list[$i]}"
+    done
+    read -rp "Groups to include, comma-separated numbers (press Enter for all): " answer
     answer=$(echo "$answer" | tr -d ' ')
 
     if [ -z "$answer" ]; then
@@ -106,17 +111,19 @@ choose_groups() {
         pattern="all"
         limit=()
     else
-        selected="${answer//,/ }"
-        for g in $selected; do
-            if ! echo " $all_groups " | grep -q " $g "; then
-                echo "Unknown group: $g"
-                echo "Groups in this environment: ${all_groups// /, }"
+        selected=""
+        for n in ${answer//,/ }; do
+            if ! [[ "$n" =~ ^[0-9]+$ ]] || [ "$n" -lt 1 ] || [ "$n" -gt "${#group_list[@]}" ]; then
+                echo "Unknown group number: $n"
                 echo "Nothing was run."
                 return 1
             fi
+            selected="$selected ${group_list[$((n - 1))]}"
         done
-        pattern="${answer}"
-        limit=(--limit "$answer" --tags "common,$answer")
+        selected=$(echo $selected | tr ' ' '\n' | awk '!seen[$0]++' | xargs)
+        names="${selected// /,}"
+        pattern="$names"
+        limit=(--limit "$names" --tags "common,$names")
     fi
 
     excluded=""
@@ -193,7 +200,7 @@ deploy() {
 
     echo ""
     echo "Step 2 of 6: checking every server is reachable" | tee -a "$log"
-    ansible -i "$inv" "$pattern" -m ping -o | tee -a "$log"
+    ansible -i "$inv" "$pattern" -m ansible.builtin.setup -a "filter=ansible_hostname" -o | tee -a "$log"
     if [ "${PIPESTATUS[0]}" -ne 0 ]; then
         echo "Some servers are not reachable. Nothing was changed." | tee -a "$log"
         return
