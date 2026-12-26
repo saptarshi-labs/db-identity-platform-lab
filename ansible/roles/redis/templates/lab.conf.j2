@@ -1,0 +1,20 @@
+# Lab settings for Redis, managed by Ansible
+
+# Network
+bind {{redis_bind}}
+port {{redis_port}}
+protected-mode yes
+
+# Paths
+dir {{redis_data_dir}}
+logfile {{redis_log_dir}}/redis-server.log
+
+# Memory
+maxmemory {{redis_maxmemory}}
+maxmemory-policy {{redis_maxmemory_policy}}
+
+# Persistence
+appendonly {{'yes' if redis_appendonly else 'no'}}
+
+# Users
+aclfile {{redis_acl_file}}

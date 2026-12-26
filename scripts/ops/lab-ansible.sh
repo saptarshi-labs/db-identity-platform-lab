@@ -8,19 +8,135 @@ dry_out="$LOG_DIR/.dry-run.tmp"
 apply_out="$LOG_DIR/.apply.tmp"
 validate_out="$LOG_DIR/.validate.tmp"
 
-# Lists the tasks that changed something, from an Ansible output file
-changed_tasks() {
-    awk '/^(TASK|RUNNING HANDLER) \[/ {t=$0; sub(/^[A-Z ]+\[/, "", t); sub(/\] \**$/, "", t)} /^changed: / {print "  - " t}' "$1" | awk '!seen[$0]++'
+# Lists the tasks that changed something, grouped by server
+changed_by_server() {
+    awk '
+        /^(TASK|RUNNING HANDLER) \[/ { t = $0; sub(/^[A-Z ]+\[/, "", t); sub(/\] \**$/, "", t) }
+        /^changed: \[/ {
+            h = $0; sub(/^changed: \[/, "", h); sub(/\].*/, "", h)
+            if (!(h in seen_host)) { seen_host[h] = 1; hosts[++n] = h }
+            if (!((h, t) in seen_task)) { seen_task[h, t] = 1; lines[h] = lines[h] "    - " t "\n" }
+        }
+        END {
+            if (n == 0) { print "  nothing changed"; exit }
+            for (i = 1; i <= n; i++) { print "  " hosts[i]; printf "%s", lines[hosts[i]] }
+        }
+    ' "$1"
 }
 
-# Lists the tasks that failed, from an Ansible output file
+# Counts, per role, the tasks that were already in place and the ones skipped
+in_place_by_role() {
+    awk '
+        /^(TASK|RUNNING HANDLER) \[/ {
+            t = $0; sub(/^[A-Z ]+\[/, "", t); sub(/\] \**$/, "", t)
+            if (t !~ / : /) { t = ""; next }
+            if (!(t in seen)) { seen[t] = 1; tasks[++n] = t }
+        }
+        t != "" && /^changed: \[/ { st[t] = "changed" }
+        t != "" && /^ok: \[/ && st[t] != "changed" { st[t] = "ok" }
+        t != "" && /^skipping: \[/ && st[t] == "" { st[t] = "skipped" }
+        END {
+            for (i = 1; i <= n; i++) {
+                r = tasks[i]; sub(/ : .*/, "", r)
+                if (!(r in seen_role)) { seen_role[r] = 1; roles[++m] = r }
+                if (st[tasks[i]] == "ok") ok[r]++
+                if (st[tasks[i]] == "skipped") sk[r]++
+            }
+            for (j = 1; j <= m; j++) {
+                r = roles[j]
+                line = sprintf("  %-11s: %d tasks", r, ok[r])
+                if (sk[r] > 0) line = line " (" sk[r] " skipped, not needed this time)"
+                print line
+            }
+        }
+    ' "$1"
+}
+
+# Lists the tasks that failed
 failed_tasks() {
-    awk '/^(TASK|RUNNING HANDLER) \[/ {t=$0; sub(/^[A-Z ]+\[/, "", t); sub(/\] \**$/, "", t)} /^fatal: / {print "  - " t}' "$1" | awk '!seen[$0]++'
+    awk '/^(TASK|RUNNING HANDLER) \[/ {t=$0; sub(/^[A-Z ]+\[/, "", t); sub(/\] \**$/, "", t)} /^(fatal|failed): / {print "  - " t}' "$1" | awk '!seen[$0]++'
 }
 
-# Lists the check results written by validate.yml
+# Lists the check results written by validate.yml, with the server name in front
 check_results() {
-    grep -E '^ +msg: ' "$1" | sed -E 's/^ +msg: /  - /'
+    awk -v q="'" '
+        function flush() {
+            if (m != "") {
+                if (substr(m, 1, 1) == q) m = substr(m, 2, length(m) - 2)
+                gsub(q q, q, m)
+                print "  - " h ": " s m
+                m = ""
+            }
+        }
+        /^(ok|fatal|failed): \[/ {
+            flush()
+            h = $0; sub(/^[a-z]+: \[/, "", h); sub(/\].*/, "", h)
+            s = ($1 == "ok:") ? "" : "FAILED: "
+            inmsg = 0
+            next
+        }
+        /^    msg: / { flush(); m = $0; sub(/^    msg: /, "", m); inmsg = 1; next }
+        inmsg && /^      +[^ ]/ { t = $0; sub(/^ +/, "", t); m = m " " t; next }
+        { inmsg = 0; flush() }
+        END { flush() }
+    ' "$1"
+}
+
+# Lists the groups left out of this run, with their servers
+not_included() {
+    if [ -z "$excluded" ]; then
+        echo "  none"
+        return
+    fi
+    for g in $excluded; do
+        echo "  $g ($(ansible -i "$inv" "$g" --list-hosts 2>/dev/null | tail -n +2 | xargs | sed 's/ /, /g'))"
+    done
+}
+
+# Asks which groups to include and works out the scope of the run
+choose_groups() {
+    all_groups=$(ansible-inventory -i "$inv" --graph | grep -o '@[A-Za-z0-9_]*' | tr -d '@' | grep -vxE 'all|ungrouped|databases' | xargs)
+    echo ""
+    echo "Groups in this environment: ${all_groups// /, }"
+    read -rp "Groups to include, comma-separated (press Enter for all): " answer
+    answer=$(echo "$answer" | tr -d ' ')
+
+    if [ -z "$answer" ]; then
+        selected="$all_groups"
+        pattern="all"
+        limit=()
+    else
+        selected="${answer//,/ }"
+        for g in $selected; do
+            if ! echo " $all_groups " | grep -q " $g "; then
+                echo "Unknown group: $g"
+                echo "Groups in this environment: ${all_groups// /, }"
+                echo "Nothing was run."
+                return 1
+            fi
+        done
+        pattern="${answer}"
+        limit=(--limit "$answer" --tags "common,$answer")
+    fi
+
+    excluded=""
+    for g in $all_groups; do
+        echo " $selected " | grep -q " $g " || excluded="$excluded $g"
+    done
+    excluded=$(echo $excluded)
+    groups_text="${selected// /, }"
+    log_name="${selected// /-}"
+    hosts=$(ansible -i "$inv" "$pattern" --list-hosts 2>/dev/null | tail -n +2 | xargs | sed 's/ /, /g')
+}
+
+# Prints the first lines of every summary
+summary_header() {
+    echo ""
+    echo "==================== Summary ===================="
+    echo "Environment : $env_name"
+    echo "Action      : $1"
+    echo "Groups      : $groups_text"
+    echo "Servers     : $hosts"
 }
 
 # Pick the environment from the inventory files
@@ -37,29 +153,18 @@ if [ -z "$pick" ] || [ ! -f "$inv" ]; then
 fi
 env_name=$(basename "$inv" .yml)
 
-# Deploy to all servers (no group given) or to one group, in a fixed safe order
+# Deploy the chosen groups, in a fixed safe order
 deploy() {
-    group="$1"
-    if [ -n "$group" ]; then
-        scope="$group"
-        limit=(--limit "$group" --tags "common,$group")
-        action="Re-deploy one group ($group)"
-        log="$LOG_DIR/$env_name-redeploy-$group-$(date +%F-%H%M).log"
-    else
-        scope="all"
-        limit=()
-        action="Deploy (all servers)"
-        log="$LOG_DIR/$env_name-deploy-$(date +%F-%H%M).log"
-    fi
-    hosts=$(ansible -i "$inv" "$scope" --list-hosts 2>/dev/null | tail -n +2 | xargs)
+    log="$LOG_DIR/$env_name-deploy-$log_name-$(date +%F-%H%M).log"
 
     echo ""
-    echo "Step 1 of 6: servers in scope ($scope)" | tee "$log"
-    echo "  $hosts" | tee -a "$log"
+    echo "Step 1 of 6: servers in scope" | tee "$log"
+    echo "  Groups  : $groups_text" | tee -a "$log"
+    echo "  Servers : $hosts" | tee -a "$log"
 
     echo ""
     echo "Step 2 of 6: checking every server is reachable" | tee -a "$log"
-    ansible -i "$inv" "$scope" -m ping -o | tee -a "$log"
+    ansible -i "$inv" "$pattern" -m ping -o | tee -a "$log"
     if [ "${PIPESTATUS[0]}" -ne 0 ]; then
         echo "Some servers are not reachable. Nothing was changed." | tee -a "$log"
         return
@@ -70,18 +175,17 @@ deploy() {
     ansible-playbook -i "$inv" site.yml --check --diff "${limit[@]}" | tee "$dry_out"
     dry_rc=${PIPESTATUS[0]}
     cat "$dry_out" >> "$log"
-    planned=$(changed_tasks "$dry_out")
     {
         echo ""
         echo "Planned changes:"
-        if [ -z "$planned" ]; then echo "  none, everything is already in place"; else echo "$planned"; fi
+        changed_by_server "$dry_out"
         if [ "$dry_rc" -ne 0 ]; then
             echo "The dry run reported errors. On new servers this is normal for steps that depend on earlier ones."
         fi
     } | tee -a "$log"
 
     echo ""
-    read -rp "Step 4 of 6: apply these changes to $scope in $env_name? Type yes to continue: " ok
+    read -rp "Step 4 of 6: apply these changes? Type yes to continue: " ok
     if [ "$ok" != "yes" ]; then echo "Cancelled. Nothing was changed." | tee -a "$log"; return; fi
     if [ "$env_name" = "uat" ]; then
         read -rp "This changes UAT. Type uat to confirm: " ok2
@@ -93,21 +197,19 @@ deploy() {
     ansible-playbook -i "$inv" site.yml "${limit[@]}" | tee "$apply_out"
     apply_rc=${PIPESTATUS[0]}
     cat "$apply_out" >> "$log"
-    changes=$(changed_tasks "$apply_out")
 
     if [ "$apply_rc" -ne 0 ]; then
         {
-            echo ""
-            echo "==================== Summary ===================="
-            echo "Environment : $env_name"
-            echo "Action      : $action"
-            echo "Servers     : $hosts"
+            summary_header "Deploy"
             echo ""
             echo "Failed at:"
             failed_tasks "$apply_out"
             echo ""
-            echo "Changes made before the failure:"
-            if [ -z "$changes" ]; then echo "  none"; else echo "$changes"; fi
+            echo "Changed before the failure:"
+            changed_by_server "$apply_out"
+            echo ""
+            echo "Not included in this run:"
+            not_included
             echo ""
             echo "Result      : the apply failed, so validation was not run"
             echo "Log         : $log"
@@ -122,14 +224,16 @@ deploy() {
     cat "$validate_out" >> "$log"
 
     {
+        summary_header "Deploy"
         echo ""
-        echo "==================== Summary ===================="
-        echo "Environment : $env_name"
-        echo "Action      : $action"
-        echo "Servers     : $hosts"
+        echo "Changed:"
+        changed_by_server "$apply_out"
         echo ""
-        echo "Changes made:"
-        if [ -z "$changes" ]; then echo "  none, everything was already in place"; else echo "$changes"; fi
+        echo "Already in place (checked, no change needed):"
+        in_place_by_role "$apply_out"
+        echo ""
+        echo "Not included in this run:"
+        not_included
         echo ""
         echo "Checks:"
         check_results "$validate_out"
@@ -143,42 +247,41 @@ deploy() {
     } | tee -a "$log"
 }
 
+# Validate the chosen groups
+validate() {
+    log="$LOG_DIR/$env_name-validate-$log_name-$(date +%F-%H%M).log"
+    ansible-playbook -i "$inv" validate.yml "${limit[@]}" | tee "$log"
+    validate_rc=${PIPESTATUS[0]}
+    {
+        summary_header "Validate"
+        echo ""
+        echo "Not included in this run:"
+        not_included
+        echo ""
+        echo "Checks:"
+        check_results "$log"
+        echo ""
+        if [ "$validate_rc" -eq 0 ]; then
+            echo "Result      : all checks passed"
+        else
+            echo "Result      : some checks failed (see Checks above)"
+        fi
+        echo "Log         : $log"
+    } | tee -a "$log"
+}
+
 while true; do
     echo ""
     echo "Environment: $env_name"
-    echo "1 = Deploy, 2 = Re-deploy one group, 3 = Validate, 0 = Exit"
+    echo "1 = Deploy, 2 = Validate, 0 = Exit"
     read -rp "Enter your choice: " choice
 
     case "$choice" in
         1)
-            deploy ""
+            choose_groups && deploy
             ;;
         2)
-            ansible-inventory -i "$inv" --graph
-            read -rp "Group to re-deploy (for example mongodb): " group
-            if [ -z "$group" ]; then echo "Cancelled."; continue; fi
-            deploy "$group"
-            ;;
-        3)
-            log="$LOG_DIR/$env_name-validate-$(date +%F-%H%M).log"
-            ansible-playbook -i "$inv" validate.yml | tee "$log"
-            validate_rc=${PIPESTATUS[0]}
-            {
-                echo ""
-                echo "==================== Summary ===================="
-                echo "Environment : $env_name"
-                echo "Action      : Validate (all servers)"
-                echo ""
-                echo "Checks:"
-                check_results "$log"
-                echo ""
-                if [ "$validate_rc" -eq 0 ]; then
-                    echo "Result      : all checks passed"
-                else
-                    echo "Result      : some checks failed (see Checks above)"
-                fi
-                echo "Log         : $log"
-            } | tee -a "$log"
+            choose_groups && validate
             ;;
         0)
             break

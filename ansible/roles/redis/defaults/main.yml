@@ -1,0 +1,23 @@
+# Network
+redis_port: 6379
+redis_bind: "127.0.0.1 {{ansible_default_ipv4.address}}"
+
+# Config files
+redis_conf: /etc/redis/redis.conf
+redis_lab_conf: /etc/redis/lab.conf
+redis_acl_file: /etc/redis/users.acl
+
+# Paths
+redis_data_dir: /data/redis
+redis_log_dir: /logs/redis
+redis_log_keep_days: 7
+
+# Memory
+redis_maxmemory: 256mb
+redis_maxmemory_policy: noeviction
+
+# Persistence
+redis_appendonly: true
+
+# First admin user
+redis_admin_user: "{{lab_prefix}}_redis_admin"

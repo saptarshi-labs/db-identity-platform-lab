@@ -1,0 +1,2 @@
+user default off
+user {{redis_admin_user}} on #{{vault_redis_admin_password | hash('sha256')}} ~* &* +@all

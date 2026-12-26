@@ -25,3 +25,10 @@
   tags: neo4j
   roles:
     - neo4j
+
+- name: Redis servers
+  hosts: redis
+  become: true
+  tags: redis
+  roles:
+    - redis

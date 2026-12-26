@@ -45,7 +45,7 @@
         file: "{{item}}"
       loop:
         - roles/mongodb/defaults/main.yml
-        - "secrets/vault_{{lab_env}}.yml"
+        - "secrets/vault_{{ lab_env }}.yml"
       no_log: true
 
     - name: Read service states
@@ -54,8 +54,8 @@
     - name: Check mongod is running
       ansible.builtin.assert:
         that: ansible_facts.services['mongod.service'].state == 'running'
-        fail_msg: "mongod is not running"
-        success_msg: "mongod is running"
+        fail_msg: "MongoDB: mongod is not running"
+        success_msg: "MongoDB: mongod is running"
 
     - name: Read transparent huge pages setting
       ansible.builtin.command: cat /sys/kernel/mm/transparent_hugepage/enabled
@@ -65,8 +65,8 @@
     - name: Check transparent huge pages
       ansible.builtin.assert:
         that: "'[' + mongodb_thp + ']' in thp.stdout"
-        fail_msg: "Transparent huge pages is '{{thp.stdout}}', expected [{{mongodb_thp}}]"
-        success_msg: "Transparent huge pages is [{{mongodb_thp}}]"
+        fail_msg: "MongoDB: transparent huge pages is not [{{mongodb_thp}}]"
+        success_msg: "MongoDB: transparent huge pages is [{{mongodb_thp}}]"
 
     - name: Look for the log rotation rule and the audit log
       ansible.builtin.stat:
@@ -79,8 +79,8 @@
     - name: Check they exist
       ansible.builtin.assert:
         that: item.stat.exists
-        fail_msg: "{{item.item}} is missing"
-        success_msg: "{{item.item}} exists"
+        fail_msg: "MongoDB: {{item.item}} is missing"
+        success_msg: "MongoDB: {{item.item}} exists"
       loop: "{{files.results}}"
       loop_control:
         label: "{{item.item}}"
@@ -111,8 +111,8 @@
           - (rs_info.stdout | from_json).set == mongodb_replset_name
           - (rs_info.stdout | from_json).members == groups['mongodb'] | length
           - (rs_info.stdout | from_json).primaries == 1
-        fail_msg: "Replica set is {{rs_info.stdout}}, expected {{mongodb_replset_name}} with {{groups['mongodb'] | length}} members and 1 primary"
-        success_msg: "Replica set {{mongodb_replset_name}}: {{groups['mongodb'] | length}} members, 1 primary, admin login works"
+        fail_msg: "MongoDB: replica set is {{rs_info.stdout}}, expected {{groups['mongodb'] | length}} members and 1 primary"
+        success_msg: "MongoDB: replica set {{mongodb_replset_name}} has {{groups['mongodb'] | length}} member(s) and 1 primary"
       run_once: true
 
     - name: Try a command without logging in, from the control machine
@@ -133,8 +133,8 @@
     - name: Check access without a password is refused
       ansible.builtin.assert:
         that: "'requires authentication' in (no_auth.stdout + no_auth.stderr)"
-        fail_msg: "A command without a password was not refused"
-        success_msg: "Access without a password is refused"
+        fail_msg: "MongoDB: a command without a password was not refused"
+        success_msg: "MongoDB: admin login works and access without a password is refused"
       run_once: true
 
 - name: Validate PostgreSQL servers
@@ -147,7 +147,7 @@
         file: "{{item}}"
       loop:
         - roles/postgresql/defaults/main.yml
-        - "secrets/vault_{{lab_env}}.yml"
+        - "secrets/vault_{{ lab_env }}.yml"
       no_log: true
 
     - name: Read service states
@@ -156,8 +156,8 @@
     - name: Check PostgreSQL is running
       ansible.builtin.assert:
         that: ansible_facts.services['postgresql@' + postgresql_version + '-' + postgresql_cluster_name + '.service'].state == 'running'
-        fail_msg: "PostgreSQL is not running"
-        success_msg: "PostgreSQL is running"
+        fail_msg: "PostgreSQL: the service is not running"
+        success_msg: "PostgreSQL: the service is running"
 
     - name: Read the main settings
       ansible.builtin.command:
@@ -182,8 +182,8 @@
           - pg_settings.stdout.split('|')[2] == postgresql_password_encryption
           - not postgresql_audit_enabled or 'pgaudit' in pg_settings.stdout.split('|')[3]
           - not postgresql_audit_enabled or pg_settings.stdout.split('|')[4] == '1'
-        fail_msg: "Unexpected settings: {{pg_settings.stdout}}"
-        success_msg: "Data on {{pg_settings.stdout.split('|')[0]}}, checksums on, {{postgresql_password_encryption}} passwords, pgaudit active"
+        fail_msg: "PostgreSQL: unexpected settings {{pg_settings.stdout}}"
+        success_msg: "PostgreSQL: data folder, checksums, SCRAM and pgaudit as expected"
 
     - name: Look for the log files
       ansible.builtin.find:
@@ -194,8 +194,8 @@
     - name: Check logs are written to the log disk
       ansible.builtin.assert:
         that: pg_logs.matched > 0
-        fail_msg: "No PostgreSQL log files in {{postgresql_log_dir}}"
-        success_msg: "{{pg_logs.matched}} log file(s) in {{postgresql_log_dir}}"
+        fail_msg: "PostgreSQL: no log files in {{postgresql_log_dir}}"
+        success_msg: "PostgreSQL: {{pg_logs.matched}} log file(s) in {{postgresql_log_dir}}"
 
     - name: Log in as admin from the control machine
       ansible.builtin.command:
@@ -216,8 +216,8 @@
     - name: Check the admin login
       ansible.builtin.assert:
         that: pg_admin_login.stdout == postgresql_admin_user
-        fail_msg: "Admin login from the control machine failed"
-        success_msg: "Admin login works"
+        fail_msg: "PostgreSQL: admin login from the control machine failed"
+        success_msg: "PostgreSQL: admin login works"
 
     - name: Try to log in without a password, from the control machine
       ansible.builtin.command:
@@ -238,8 +238,8 @@
         that:
           - pg_no_password.rc != 0
           - "'no password supplied' in pg_no_password.stderr"
-        fail_msg: "PostgreSQL accepted a login without a password"
-        success_msg: "Access without a password is refused"
+        fail_msg: "PostgreSQL: a login without a password was accepted"
+        success_msg: "PostgreSQL: access without a password is refused"
 
 - name: Validate Neo4j servers
   hosts: neo4j
@@ -251,7 +251,7 @@
         file: "{{item}}"
       loop:
         - roles/neo4j/defaults/main.yml
-        - "secrets/vault_{{lab_env}}.yml"
+        - "secrets/vault_{{ lab_env }}.yml"
       no_log: true
 
     - name: Read service states
@@ -260,8 +260,8 @@
     - name: Check Neo4j is running
       ansible.builtin.assert:
         that: ansible_facts.services['neo4j.service'].state == 'running'
-        fail_msg: "Neo4j is not running"
-        success_msg: "Neo4j is running"
+        fail_msg: "Neo4j: the service is not running"
+        success_msg: "Neo4j: the service is running"
 
     - name: Look for the database folder and the log files
       ansible.builtin.stat:
@@ -275,8 +275,8 @@
     - name: Check they exist
       ansible.builtin.assert:
         that: item.stat.exists
-        fail_msg: "{{item.item}} is missing"
-        success_msg: "{{item.item}} exists"
+        fail_msg: "Neo4j: {{item.item}} is missing"
+        success_msg: "Neo4j: {{item.item}} exists"
       loop: "{{neo4j_files.results}}"
       loop_control:
         label: "{{item.item}}"
@@ -307,8 +307,8 @@
         that:
           - neo4j_admin_user in neo4j_admin_login.stdout
           - "'\"admin\"' in neo4j_admin_login.stdout"
-        fail_msg: "Admin login from the control machine failed or the user has no admin role"
-        success_msg: "Admin login works, with the admin role"
+        fail_msg: "Neo4j: admin login failed or the user has no admin role"
+        success_msg: "Neo4j: admin login works, with the admin role"
 
     - name: Try the default neo4j password, from the control machine
       ansible.builtin.command:
@@ -332,5 +332,103 @@
         that:
           - neo4j_default_login.rc != 0
           - "'authentication failure' in neo4j_default_login.stderr"
-        fail_msg: "Neo4j accepted the default neo4j/neo4j login"
-        success_msg: "The default password is refused"
+        fail_msg: "Neo4j: the default neo4j/neo4j login was accepted"
+        success_msg: "Neo4j: the default password is refused"
+
+- name: Validate Redis servers
+  hosts: redis
+  become: true
+  tags: redis
+  tasks:
+    - name: Load the Redis role's expected values and this environment's secrets
+      ansible.builtin.include_vars:
+        file: "{{item}}"
+      loop:
+        - roles/redis/defaults/main.yml
+        - "secrets/vault_{{ lab_env }}.yml"
+      no_log: true
+
+    - name: Read service states
+      ansible.builtin.service_facts:
+
+    - name: Check Redis is running
+      ansible.builtin.assert:
+        that: ansible_facts.services['redis-server.service'].state == 'running'
+        fail_msg: "Redis: the service is not running"
+        success_msg: "Redis: the service is running"
+
+    - name: Read the overcommit setting
+      ansible.builtin.command: sysctl -n vm.overcommit_memory
+      register: overcommit
+      changed_when: false
+
+    - name: Check the overcommit setting
+      ansible.builtin.assert:
+        that: overcommit.stdout == '1'
+        fail_msg: "Redis: vm.overcommit_memory is {{overcommit.stdout}}, expected 1"
+        success_msg: "Redis: vm.overcommit_memory is 1"
+
+    - name: Look for the log file, the log rotation rule and the persistence folder
+      ansible.builtin.stat:
+        path: "{{item}}"
+      loop:
+        - "{{redis_log_dir}}/redis-server.log"
+        - /etc/logrotate.d/redis-lab
+        - "{{redis_data_dir}}/appendonlydir"
+      register: redis_files
+
+    - name: Check they exist
+      ansible.builtin.assert:
+        that: item.stat.exists
+        fail_msg: "Redis: {{item.item}} is missing"
+        success_msg: "Redis: {{item.item}} exists"
+      loop: "{{redis_files.results}}"
+      loop_control:
+        label: "{{item.item}}"
+
+    - name: Log in as admin from the control machine
+      ansible.builtin.command:
+        argv:
+          - redis-cli
+          - -h
+          - "{{ansible_default_ipv4.address}}"
+          - -p
+          - "{{redis_port}}"
+          - --user
+          - "{{redis_admin_user}}"
+          - ACL
+          - WHOAMI
+      environment:
+        REDISCLI_AUTH: "{{vault_redis_admin_password}}"
+      register: redis_admin_login
+      changed_when: false
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+    - name: Check the admin login
+      ansible.builtin.assert:
+        that: redis_admin_login.stdout == redis_admin_user
+        fail_msg: "Redis: admin login from the control machine failed"
+        success_msg: "Redis: admin login works"
+
+    - name: Try a command without logging in, from the control machine
+      ansible.builtin.command:
+        argv:
+          - redis-cli
+          - -h
+          - "{{ansible_default_ipv4.address}}"
+          - -p
+          - "{{redis_port}}"
+          - PING
+      register: redis_no_auth
+      changed_when: false
+      failed_when: false
+      delegate_to: localhost
+      become: false
+
+    - name: Check access without a password is refused
+      ansible.builtin.assert:
+        that: "'NOAUTH' in (redis_no_auth.stdout + redis_no_auth.stderr)"
+        fail_msg: "Redis: a command without a password was accepted"
+        success_msg: "Redis: access without a password is refused"

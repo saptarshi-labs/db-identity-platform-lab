@@ -1,0 +1,124 @@
+# Secrets
+- name: Load secrets for this environment
+  ansible.builtin.include_vars:
+    file: "{{playbook_dir}}/secrets/vault_{{lab_env}}.yml"
+
+# Install
+- name: Create the apt keyrings folder
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+- name: Add Redis signing key
+  ansible.builtin.get_url:
+    url: https://packages.redis.io/keys/deb
+    dest: /etc/apt/keyrings/redis.asc
+    mode: "0644"
+
+- name: Add Redis repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/redis.asc] https://packages.redis.io/deb {{ansible_distribution_release}} main"
+    filename: redis
+    state: present
+
+- name: Install Redis
+  ansible.builtin.apt:
+    name: redis
+    state: present
+    update_cache: true
+    lock_timeout: 600
+
+# OS settings
+- name: Let Redis save in the background without running out of memory
+  ansible.posix.sysctl:
+    name: vm.overcommit_memory
+    value: "1"
+    state: present
+    sysctl_set: true
+
+# Folders
+- name: Create data and log folders
+  ansible.builtin.file:
+    path: "{{item}}"
+    state: directory
+    owner: redis
+    group: redis
+    mode: "0750"
+  loop:
+    - "{{redis_data_dir}}"
+    - "{{redis_log_dir}}"
+
+# Service permissions
+- name: Create the folder for Redis service settings
+  ansible.builtin.file:
+    path: /etc/systemd/system/redis-server.service.d
+    state: directory
+    mode: "0755"
+
+- name: Allow the Redis service to write to the data and log folders
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/redis-server.service.d/lab.conf
+    content: |
+      [Service]
+      ReadWritePaths={{redis_data_dir}} {{redis_log_dir}}
+    mode: "0644"
+  notify: Restart Redis
+
+# Config
+- name: Write the lab settings
+  ansible.builtin.template:
+    src: lab.conf.j2
+    dest: "{{redis_lab_conf}}"
+    owner: redis
+    group: redis
+    mode: "0640"
+  notify: Restart Redis
+
+- name: Write the users file
+  ansible.builtin.template:
+    src: users.acl.j2
+    dest: "{{redis_acl_file}}"
+    owner: redis
+    group: redis
+    mode: "0600"
+  diff: false
+  notify: Restart Redis
+
+- name: Read the lab settings from the main config
+  ansible.builtin.lineinfile:
+    path: "{{redis_conf}}"
+    line: "include {{redis_lab_conf}}"
+    insertafter: EOF
+  notify: Restart Redis
+
+- name: Rotate Redis logs daily
+  ansible.builtin.copy:
+    dest: /etc/logrotate.d/redis-lab
+    content: |
+      {{redis_log_dir}}/*.log {
+          daily
+          rotate {{redis_log_keep_days}}
+          compress
+          delaycompress
+          missingok
+          notifempty
+          copytruncate
+      }
+    mode: "0644"
+
+# Start
+- name: Start Redis and enable it at boot
+  ansible.builtin.systemd:
+    name: redis-server
+    state: started
+    enabled: true
+
+- name: Run any pending restart now
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for Redis to accept connections
+  ansible.builtin.wait_for:
+    host: 127.0.0.1
+    port: "{{redis_port}}"
+    timeout: 60
