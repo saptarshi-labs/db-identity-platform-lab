@@ -1,4 +1,32 @@
-# Read-only checks for the database servers
+# Read-only checks for the control machine and the database servers
+
+- name: Validate client tools on the control machine
+  hosts: control
+  become: false
+  tags: control
+  tasks:
+    - name: Run each client tool
+      ansible.builtin.command:
+        argv:
+          - "{{item}}"
+          - --version
+      loop:
+        - mongosh
+        - psql
+        - cypher-shell
+        - redis-cli
+      register: client_versions
+      changed_when: false
+      failed_when: false
+
+    - name: Check each client tool works
+      ansible.builtin.assert:
+        that: item.rc | default(1) == 0
+        fail_msg: "Clients: {{item.item}} is missing or does not run"
+        success_msg: "Clients: {{item.item}} works ({{item.stdout_lines[0] | default('')}})"
+      loop: "{{client_versions.results}}"
+      loop_control:
+        label: "{{item.item}}"
 
 - name: Validate common setup on database servers
   hosts: databases

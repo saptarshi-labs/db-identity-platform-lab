@@ -1,0 +1,8 @@
+# MongoDB shell
+db_clients_mongodb_version: "7.0"
+
+# PostgreSQL client
+db_clients_postgresql_version: "16"
+
+# Neo4j shell
+db_clients_neo4j_repo_channel: "5"

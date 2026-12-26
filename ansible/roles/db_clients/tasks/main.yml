@@ -1,0 +1,70 @@
+# Keyrings
+- name: Create the apt keyrings folder
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    mode: "0755"
+
+# MongoDB shell
+- name: Add MongoDB signing key
+  ansible.builtin.get_url:
+    url: "https://pgp.mongodb.com/server-{{db_clients_mongodb_version}}.asc"
+    dest: "/etc/apt/keyrings/mongodb-server-{{db_clients_mongodb_version}}.asc"
+    mode: "0644"
+
+- name: Add MongoDB Enterprise repository
+  ansible.builtin.apt_repository:
+    repo: "deb [arch=amd64,arm64 signed-by=/etc/apt/keyrings/mongodb-server-{{db_clients_mongodb_version}}.asc] https://repo.mongodb.com/apt/ubuntu {{ansible_distribution_release}}/mongodb-enterprise/{{db_clients_mongodb_version}} multiverse"
+    filename: "mongodb-enterprise-{{db_clients_mongodb_version}}"
+    state: present
+
+# PostgreSQL client
+- name: Add PostgreSQL signing key
+  ansible.builtin.get_url:
+    url: https://www.postgresql.org/media/keys/ACCC4CF8.asc
+    dest: /etc/apt/keyrings/postgresql.asc
+    mode: "0644"
+
+- name: Add PostgreSQL repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/postgresql.asc] https://apt.postgresql.org/pub/repos/apt {{ansible_distribution_release}}-pgdg main"
+    filename: pgdg
+    state: present
+
+# Neo4j shell
+- name: Add Neo4j signing key
+  ansible.builtin.get_url:
+    url: https://debian.neo4j.com/neotechnology.gpg.key
+    dest: /etc/apt/keyrings/neo4j.asc
+    mode: "0644"
+
+- name: Add Neo4j repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/neo4j.asc] https://debian.neo4j.com stable {{db_clients_neo4j_repo_channel}}"
+    filename: neo4j
+    state: present
+
+# Redis tools
+- name: Add Redis signing key
+  ansible.builtin.get_url:
+    url: https://packages.redis.io/keys/deb
+    dest: /etc/apt/keyrings/redis.asc
+    mode: "0644"
+
+- name: Add Redis repository
+  ansible.builtin.apt_repository:
+    repo: "deb [signed-by=/etc/apt/keyrings/redis.asc] https://packages.redis.io/deb {{ansible_distribution_release}} main"
+    filename: redis
+    state: present
+
+# Install
+- name: Install the client tools
+  ansible.builtin.apt:
+    name:
+      - mongodb-mongosh
+      - "postgresql-client-{{db_clients_postgresql_version}}"
+      - cypher-shell
+      - redis-tools
+    state: present
+    update_cache: true
+    lock_timeout: 600

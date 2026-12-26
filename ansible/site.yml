@@ -1,3 +1,10 @@
+- name: Client tools on the control machine
+  hosts: control
+  become: true
+  tags: control
+  roles:
+    - db_clients
+
 - name: Common setup for database servers
   hosts: databases
   become: true

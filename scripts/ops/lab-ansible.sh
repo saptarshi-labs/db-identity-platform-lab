@@ -139,19 +139,48 @@ summary_header() {
     echo "Servers     : $hosts"
 }
 
-# Pick the environment from the inventory files
-inventories=(inventory/*.yml)
-echo "Environments:"
-for i in "${!inventories[@]}"; do
-    echo "  $((i + 1)). $(basename "${inventories[$i]}" .yml)"
-done
-read -rp "Select an environment: " pick
-inv="${inventories[$((pick - 1))]}"
-if [ -z "$pick" ] || [ ! -f "$inv" ]; then
-    echo "Invalid choice."
-    exit 1
-fi
-env_name=$(basename "$inv" .yml)
+# Choose where to apply: this machine, or other servers
+echo "Where to apply:"
+echo "  1. Local machine (this machine)"
+echo "  2. Target machine (other servers, over SSH)"
+read -rp "Select: " where
+
+case "$where" in
+    1)
+        inv="inventory/local.yml"
+        if [ ! -f "$inv" ]; then
+            echo "No local inventory on this machine ($inv)."
+            exit 1
+        fi
+        env_name="local"
+        ;;
+    2)
+        inventories=()
+        for f in inventory/*.yml; do
+            [ -f "$f" ] && [ "$(basename "$f")" != "local.yml" ] && inventories+=("$f")
+        done
+        if [ "${#inventories[@]}" -eq 0 ]; then
+            echo "No target environments found in inventory/."
+            exit 1
+        fi
+        echo ""
+        echo "Environments:"
+        for i in "${!inventories[@]}"; do
+            echo "  $((i + 1)). $(basename "${inventories[$i]}" .yml)"
+        done
+        read -rp "Select an environment: " pick
+        inv="${inventories[$((pick - 1))]}"
+        if [ -z "$pick" ] || [ ! -f "$inv" ]; then
+            echo "Invalid choice."
+            exit 1
+        fi
+        env_name=$(basename "$inv" .yml)
+        ;;
+    *)
+        echo "Invalid choice."
+        exit 1
+        ;;
+esac
 
 # Deploy the chosen groups, in a fixed safe order
 deploy() {
