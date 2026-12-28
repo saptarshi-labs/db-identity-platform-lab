@@ -197,14 +197,14 @@ The test users `lab.user1` and `lab.user2` from the AD role's first version are 
 **Columns:** `account`, `first_name`, `last_name`, `block`, `flat`, `phone`, `email`
 
 - Created in their own OU, `OU=Residents`, and added to `dipl-helpdesk-residents`.
-- Can hold more than 1,000 rows, so residents are created in **one bulk step** on the domain controller that adds only the accounts that do not exist yet, instead of one task per account.
+- Provided by the society's management office, with any number of rows. Residents are created in **one bulk step** on the domain controller that adds only the accounts that do not exist yet, so the load works the same for a few residents or thousands.
 - **One initial password for all residents**, from the vault.
 - Residents get **no server logins and no database accounts**, only an AD account and a helpdesk login.
 - One flat can have more than one resident, each with their own account.
 - The same file is also the **starting data of the helpdesk application**: blocks, flats, and who lives where.
 - Phone numbers use a dummy range, and emails use the reserved `hogwarts.example` domain.
 
-The example file holds ten residents across the four blocks, for example `res.harry.g101` (Harry Potter, Gryffindor, G101). A small script, `tools/generate_residents.py`, creates a full test file with 1,000 or more made-up residents.
+The example file holds ten residents across the four blocks, for example `res.harry.g101` (Harry Potter, Gryffindor, G101).
 
 ### 8.5 `db_accounts.csv`: local database accounts
 
