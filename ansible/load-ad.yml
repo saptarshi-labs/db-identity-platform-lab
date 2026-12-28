@@ -1,0 +1,5 @@
+- name: Load data into AD
+  hosts: ad
+  become: false
+  roles:
+    - ad_accounts

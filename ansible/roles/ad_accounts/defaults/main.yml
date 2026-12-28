@@ -1,0 +1,44 @@
+# Domain
+ad_accounts_domain_name: "{{lab_prefix}}.internal"
+ad_accounts_domain_dn: "DC={{ad_accounts_domain_name | replace('.', ',DC=')}}"
+
+# Master data
+ad_accounts_staff_csv: "{{playbook_dir}}/data/staff.csv"
+
+# Directory layout
+ad_accounts_base_ou: Lab
+ad_accounts_group_ou: Groups
+ad_accounts_staff_ou: Users
+ad_accounts_service_ou: ServiceAccounts
+ad_accounts_society_ous:
+  - SocietyStaff
+  - Residents
+
+# Groups
+ad_accounts_groups:
+  - {name: dipl-linux-admins, description: Log in to every Linux server with sudo}
+  - {name: dipl-dbas, description: Log in to database servers and the Pipeline VM}
+  - {name: dipl-developers, description: Log in to the Dev server}
+  - {name: dipl-fixit-residents, description: "FixIt role: Resident"}
+  - {name: dipl-fixit-facility, description: "FixIt role: Facility manager"}
+  - {name: dipl-fixit-vendors, description: "FixIt role: Vendor"}
+  - {name: dipl-fixit-admins, description: "FixIt role: Admin"}
+
+# What the FixIt set-up account may manage
+ad_accounts_setup_account: svc-fixit-setup
+ad_accounts_setup_groups:
+  - dipl-fixit-residents
+  - dipl-fixit-facility
+  - dipl-fixit-vendors
+  - dipl-fixit-admins
+
+# Naming convention checked in staff.csv
+ad_accounts_person_pattern: '^(ops|dba|dev)\.[a-z]+$'
+ad_accounts_service_pattern: '^svc-[a-z0-9]+-[a-z0-9]+$'
+
+# Old test objects to remove
+ad_accounts_remove_users:
+  - lab.user1
+  - lab.user2
+ad_accounts_remove_groups:
+  - dipl-lab-users

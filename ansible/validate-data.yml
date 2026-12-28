@@ -1,0 +1,154 @@
+# Read-only checks for the loaded data
+
+- name: Validate the data in AD
+  hosts: ad
+  become: false
+  tags: ad
+  tasks:
+    - name: Load the expected values and this environment's secrets
+      ansible.builtin.include_vars:
+        file: "{{item}}"
+      loop:
+        - roles/ad_accounts/defaults/main.yml
+        - "secrets/vault_{{ lab_env }}.yml"
+      no_log: true
+
+    - name: Read staff.csv on the control machine
+      community.general.read_csv:
+        path: "{{ad_accounts_staff_csv}}"
+      register: staff_csv
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    - name: Read the accounts, rights and old test objects from the domain controller
+      ansible.windows.win_powershell:
+        parameters:
+          Accounts: "{{staff_csv.list | map(attribute='account') | list}}"
+          Setup: "{{ad_accounts_setup_account}}"
+          Netbios: "{{lab_prefix | upper}}"
+          Ous: "{{ad_accounts_society_ous | map('regex_replace', '^(.*)$', 'OU=\\1,OU=' + ad_accounts_base_ou + ',' + ad_accounts_domain_dn) | list}}"
+          Groups: "{{ad_accounts_setup_groups}}"
+          OldUsers: "{{ad_accounts_remove_users}}"
+          OldGroups: "{{ad_accounts_remove_groups}}"
+        script: |
+          param([string[]]$Accounts, [string]$Setup, [string]$Netbios, [string[]]$Ous, [string[]]$Groups, [string[]]$OldUsers, [string[]]$OldGroups)
+          Import-Module ActiveDirectory
+          $Ansible.Changed = $false
+          $who = "$Netbios\$Setup"
+
+          $found = @{}
+          foreach ($account in $Accounts) {
+              $user = Get-ADUser -Filter "SamAccountName -eq '$account'" -Properties MemberOf
+              if ($user) {
+                  $found[$account] = ($user.MemberOf | ForEach-Object { (Get-ADGroup $_).Name }) -join ';'
+              }
+          }
+
+          $ousWithRights = 0
+          foreach ($ou in $Ous) {
+              if ((Get-Acl "AD:$ou").Access | Where-Object { $_.IdentityReference -eq $who }) { $ousWithRights++ }
+          }
+
+          $groupsWithRights = 0
+          foreach ($group in $Groups) {
+              $dn = (Get-ADGroup $group).DistinguishedName
+              if ((Get-Acl "AD:$dn").Access | Where-Object { $_.IdentityReference -eq $who }) { $groupsWithRights++ }
+          }
+
+          $leftovers = @()
+          foreach ($name in $OldUsers) { if (Get-ADUser -Filter "SamAccountName -eq '$name'") { $leftovers += $name } }
+          foreach ($name in $OldGroups) { if (Get-ADGroup -Filter "Name -eq '$name'") { $leftovers += $name } }
+
+          @{
+              found      = $found
+              ou_rights  = $ousWithRights
+              grp_rights = $groupsWithRights
+              leftovers  = $leftovers -join ', '
+          }
+      become: true
+      become_method: runas
+      become_user: "{{ansible_user}}"
+      vars:
+        ansible_become_password: "{{vault_ad_admin_password}}"
+      register: ad_data
+
+    - name: Check each account exists with the groups from staff.csv
+      ansible.builtin.assert:
+        that:
+          - item.account in ad_data.output[0].found
+          - (ad_data.output[0].found[item.account] | default('')).split(';') | select | sort == item.groups.split(';') | select | sort
+        fail_msg: "AD data: {{item.account}} is missing or its groups differ from staff.csv"
+        success_msg: "AD data: {{item.account}} exists, with the groups from staff.csv"
+      loop: "{{staff_csv.list}}"
+      loop_control:
+        label: "{{item.account}}"
+
+    - name: Check the FixIt set-up account's rights
+      ansible.builtin.assert:
+        that:
+          - ad_data.output[0].ou_rights == ad_accounts_society_ous | length
+          - ad_data.output[0].grp_rights == ad_accounts_setup_groups | length
+        fail_msg: "AD data: {{ad_accounts_setup_account}} is missing rights on some society OUs or FixIt groups"
+        success_msg: "AD data: {{ad_accounts_setup_account}} can manage the society OUs and FixIt groups"
+
+    - name: Check the old test objects are gone
+      ansible.builtin.assert:
+        that: ad_data.output[0].leftovers == ''
+        fail_msg: "AD data: old test objects still present: {{ad_data.output[0].leftovers}}"
+        success_msg: "AD data: the old test users and group are gone"
+
+    - name: Write a temporary Kerberos config on the control machine
+      ansible.builtin.copy:
+        dest: /tmp/lab-data-krb5.conf
+        content: |
+          [libdefaults]
+              default_realm = {{ad_accounts_domain_name | upper}}
+              dns_lookup_kdc = false
+          [realms]
+              {{ad_accounts_domain_name | upper}} = {
+                  kdc = {{ansible_host}}
+              }
+        mode: "0644"
+      changed_when: false
+      delegate_to: localhost
+      become: false
+
+    - name: Ask for a Kerberos ticket for each account, from the control machine
+      ansible.builtin.command:
+        argv:
+          - kinit
+          - "{{item.account}}@{{ad_accounts_domain_name | upper}}"
+        stdin: "{{vault_ad_account_passwords[item.account]}}"
+      environment:
+        KRB5_CONFIG: /tmp/lab-data-krb5.conf
+        KRB5CCNAME: /tmp/lab-data-krb5cc
+      register: account_logins
+      changed_when: false
+      failed_when: false
+      delegate_to: localhost
+      become: false
+      loop: "{{staff_csv.list}}"
+      loop_control:
+        label: "{{item.account}}"
+      no_log: true
+
+    - name: Remove the temporary Kerberos files
+      ansible.builtin.file:
+        path: "{{item}}"
+        state: absent
+      loop:
+        - /tmp/lab-data-krb5.conf
+        - /tmp/lab-data-krb5cc
+      changed_when: false
+      delegate_to: localhost
+      become: false
+
+    - name: Check each account can log in
+      ansible.builtin.assert:
+        that: item.rc == 0
+        fail_msg: "AD data: {{item.item.account}} cannot log in with its vault password"
+        success_msg: "AD data: {{item.item.account}} can log in"
+      loop: "{{account_logins.results}}"
+      loop_control:
+        label: "{{item.item.account}}"

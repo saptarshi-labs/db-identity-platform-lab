@@ -1,0 +1,142 @@
+# Secrets
+- name: Load secrets for this environment
+  ansible.builtin.include_vars:
+    file: "{{playbook_dir}}/secrets/vault_{{lab_env}}.yml"
+  no_log: true
+
+# Master data
+- name: Read staff.csv on the control machine
+  community.general.read_csv:
+    path: "{{ad_accounts_staff_csv}}"
+  register: staff_csv
+  delegate_to: localhost
+  become: false
+  run_once: true
+
+- name: Keep the rows and the known group names
+  ansible.builtin.set_fact:
+    staff_rows: "{{staff_csv.list}}"
+    known_groups: "{{ad_accounts_groups | map(attribute='name') | list}}"
+
+# Checks before anything is created
+- name: Check staff.csv has rows and every column
+  ansible.builtin.assert:
+    that:
+      - staff_rows | length > 0
+      - "['account', 'type', 'first_name', 'last_name', 'job', 'groups', 'description'] | difference(staff_rows[0].keys() | list) | length == 0"
+    fail_msg: "staff.csv is empty or a column is missing"
+    quiet: true
+
+- name: Check no account appears twice
+  ansible.builtin.assert:
+    that: (staff_rows | map(attribute='account') | list | length) == (staff_rows | map(attribute='account') | unique | list | length)
+    fail_msg: "staff.csv has the same account more than once"
+    quiet: true
+
+- name: Check each row
+  ansible.builtin.assert:
+    that:
+      - item.type in ['person', 'service']
+      - (item.type == 'person' and item.account is match(ad_accounts_person_pattern)) or (item.type == 'service' and item.account is match(ad_accounts_service_pattern))
+      - item.groups.split(';') | select | difference(known_groups) | length == 0
+      - item.account in vault_ad_account_passwords
+    fail_msg: "staff.csv row {{item.account}}: wrong type, name against the naming convention, unknown group, or no password in the vault"
+    quiet: true
+  loop: "{{staff_rows}}"
+  loop_control:
+    label: "{{item.account}}"
+
+- name: Load the data into AD
+  become: true
+  become_method: runas
+  become_user: "{{ansible_user}}"
+  vars:
+    ansible_become_password: "{{vault_ad_admin_password}}"
+  block:
+
+    # Directory layout
+    - name: Create the OUs
+      microsoft.ad.ou:
+        name: "{{item}}"
+        path: "OU={{ad_accounts_base_ou}},{{ad_accounts_domain_dn}}"
+        state: present
+      loop: "{{[ad_accounts_group_ou, ad_accounts_staff_ou, ad_accounts_service_ou] + ad_accounts_society_ous}}"
+
+    # Groups
+    - name: Create the groups
+      microsoft.ad.group:
+        name: "{{item.name}}"
+        description: "{{item.description}}"
+        scope: global
+        path: "OU={{ad_accounts_group_ou}},OU={{ad_accounts_base_ou}},{{ad_accounts_domain_dn}}"
+        state: present
+      loop: "{{ad_accounts_groups}}"
+      loop_control:
+        label: "{{item.name}}"
+
+    # Staff and service accounts
+    - name: Create the staff and service accounts
+      microsoft.ad.user:
+        name: "{{item.account}}"
+        firstname: "{{item.first_name | default(omit, true)}}"
+        surname: "{{item.last_name | default(omit, true)}}"
+        upn: "{{item.account}}@{{ad_accounts_domain_name}}"
+        description: "{{item.description}}"
+        password: "{{vault_ad_account_passwords[item.account]}}"
+        update_password: when_changed
+        password_never_expires: true
+        enabled: true
+        path: "OU={{ad_accounts_staff_ou if item.type == 'person' else ad_accounts_service_ou}},OU={{ad_accounts_base_ou}},{{ad_accounts_domain_dn}}"
+        groups:
+          set: "{{['Domain Users'] + (item.groups.split(';') | select | list)}}"
+        state: present
+      loop: "{{staff_rows}}"
+      loop_control:
+        label: "{{item.account}}"
+      ignore_errors: "{{ansible_check_mode}}"
+
+    # Rights for the FixIt set-up account
+    - name: Let the FixIt set-up account manage the society OUs and FixIt groups only
+      ansible.windows.win_powershell:
+        parameters:
+          Account: "{{ad_accounts_setup_account}}"
+          Netbios: "{{lab_prefix | upper}}"
+          Ous: "{{ad_accounts_society_ous | map('regex_replace', '^(.*)$', 'OU=\\1,OU=' + ad_accounts_base_ou + ',' + ad_accounts_domain_dn) | list}}"
+          Groups: "{{ad_accounts_setup_groups}}"
+        script: |
+          param([string]$Account, [string]$Netbios, [string[]]$Ous, [string[]]$Groups)
+          Import-Module ActiveDirectory
+          $who = "$Netbios\$Account"
+          $Ansible.Changed = $false
+          foreach ($ou in $Ous) {
+              $acl = Get-Acl "AD:$ou"
+              if (-not ($acl.Access | Where-Object { $_.IdentityReference -eq $who })) {
+                  dsacls $ou /I:T /G "${who}:CCDC;user" | Out-Null
+                  if ($LASTEXITCODE -ne 0) { throw "dsacls failed on $ou" }
+                  dsacls $ou /I:S /G "${who}:GA;;user" | Out-Null
+                  if ($LASTEXITCODE -ne 0) { throw "dsacls failed on $ou" }
+                  $Ansible.Changed = $true
+              }
+          }
+          foreach ($group in $Groups) {
+              $dn = (Get-ADGroup $group).DistinguishedName
+              $acl = Get-Acl "AD:$dn"
+              if (-not ($acl.Access | Where-Object { $_.IdentityReference -eq $who })) {
+                  dsacls $dn /G "${who}:WP;member" | Out-Null
+                  if ($LASTEXITCODE -ne 0) { throw "dsacls failed on $dn" }
+                  $Ansible.Changed = $true
+              }
+          }
+
+    # Old test objects
+    - name: Remove the old test users
+      microsoft.ad.user:
+        identity: "{{item}}"
+        state: absent
+      loop: "{{ad_accounts_remove_users}}"
+
+    - name: Remove the old test groups
+      microsoft.ad.group:
+        identity: "{{item}}"
+        state: absent
+      loop: "{{ad_accounts_remove_groups}}"
