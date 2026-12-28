@@ -86,7 +86,7 @@ Each subnet has its own network security group. Database ports are open only fro
 
 ## 6. The application: community helpdesk
 
-**The problem it solves:** in an apartment community, residents report problems (plumbing, power, lifts, common areas) by phone or chat groups, and requests get lost. The helpdesk gives one place to raise a request, assign it to the right vendor, follow progress and close it.
+**The problem it solves:** in an apartment community (the default data names it Hogwarts, with four blocks), residents report problems (plumbing, power, lifts, common areas) by phone or chat groups, and requests get lost. The helpdesk gives one place to raise a request, assign it to the right vendor, follow progress and close it.
 
 **Users and roles:**
 
@@ -132,25 +132,29 @@ The lab domain is `dipl.internal` (Kerberos realm `DIPL.INTERNAL`), with an inte
 
 ## 8. Master data: who exists at the start
 
-The roles never contain account names. They read them from **master data files** in CSV format, which can be filled in with Excel by someone who does not use Ansible. This is the same rule as for Terraform: no values in the code.
+The roles never contain account names. They read them from **master data files** in CSV format, kept in `ansible/data/`, which can be filled in with Excel by someone who does not use Ansible. This is the same rule as for Terraform: no values in the code.
 
 - **Committed:** an example of each file (`staff.csv.example`, `residents.csv.example`, `db_accounts.csv.example`), holding the default data described below.
-- **Local, not committed:** the real files for each environment, copied from the examples and edited.
+- **Local, not committed:** the real files (`staff.csv`, `residents.csv`, `db_accounts.csv`), copied from the examples and edited.
 - **No passwords in any CSV file.** Passwords are kept in the Ansible vault for each environment.
 - **Checked before anything is created.** The roles stop with a clear message on a missing column, a duplicate account, a group that does not exist, or a name that breaks the naming convention.
+
+The default data describes a society called **Hogwarts**, with four blocks named after its houses: Gryffindor, Hufflepuff, Ravenclaw and Slytherin.
 
 ### 8.1 Naming convention
 
 | Object | Pattern | Example |
 |---|---|---|
-| Staff account | `<job prefix>.<first name>` | `dba.anita` |
+| Staff account | `<job prefix>.<first name>` | `dba.hermione` |
 | Vendor account | `ven.<trade>` | `ven.plumbing` |
-| Resident account | `res.<first name>.<flat>` | `res.meera.a101` |
+| Resident account | `res.<first name>.<flat>` | `res.harry.g101` |
 | Service account | `svc-<system>-<purpose>` | `svc-helpdesk-ldap` |
 | AD group | `<prefix>-<team or app role>` | `dipl-dbas` |
-| Local database account | `<purpose>` or `<first name>_dba` | `helpdesk_app`, `anita_dba` |
+| Local database account | `<purpose>` or `<first name>_dba` | `helpdesk_app`, `hermione_dba` |
 
 Job prefixes: `ops` (operations), `dba` (database team), `dev` (developer), `fm` (facility manager), `hd` (helpdesk admin), `ven` (vendor), `res` (resident).
+
+Flat numbers start with the first letter of the block: `G101` is in Gryffindor, `S102` in Slytherin.
 
 ### 8.2 Groups
 
@@ -174,18 +178,17 @@ Staff accounts are created in `OU=Users`, service accounts in `OU=ServiceAccount
 
 **Default data:**
 
-| account | type | job | groups |
-|---|---|---|---|
-| `ops.kiran` | person | Linux administrator | `dipl-linux-admins` |
-| `dba.anita` | person | Database administrator | `dipl-dbas` |
-| `dba.vikram` | person | Database administrator | `dipl-dbas` |
-| `dev.rahul` | person | Developer | `dipl-developers` |
-| `fm.sunita` | person | Facility manager | `dipl-helpdesk-facility` |
-| `ven.plumbing` | person | Vendor (plumbing) | `dipl-helpdesk-vendors` |
-| `ven.electrical` | person | Vendor (electrical) | `dipl-helpdesk-vendors` |
-| `hd.admin` | person | Helpdesk admin | `dipl-helpdesk-admins` |
-| `svc-helpdesk-ldap` | service | Helpdesk application | (none) |
-| `svc-monitoring` | service | Monitoring, later stage | (none) |
+| account | type | name | job | groups |
+|---|---|---|---|---|
+| `ops.arthur` | person | Arthur Weasley | Linux administrator | `dipl-linux-admins` |
+| `dba.hermione` | person | Hermione Granger | Database administrator | `dipl-dbas` |
+| `dba.percy` | person | Percy Weasley | Database administrator | `dipl-dbas` |
+| `dev.fred` | person | Fred Weasley | Developer | `dipl-developers` |
+| `fm.argus` | person | Argus Filch | Facility manager | `dipl-helpdesk-facility` |
+| `ven.plumbing` | person | Myrtle Warren | Vendor (plumbing) | `dipl-helpdesk-vendors` |
+| `ven.electrical` | person | Mundungus Fletcher | Vendor (electrical) | `dipl-helpdesk-vendors` |
+| `hd.minerva` | person | Minerva McGonagall | Helpdesk admin | `dipl-helpdesk-admins` |
+| `svc-helpdesk-ldap` | service | | Helpdesk application | |
 
 The test users `lab.user1` and `lab.user2` from the AD role's first version are replaced by this data.
 
@@ -197,59 +200,47 @@ The test users `lab.user1` and `lab.user2` from the AD role's first version are 
 - Can hold more than 1,000 rows, so residents are created in **one bulk step** on the domain controller that adds only the accounts that do not exist yet, instead of one task per account.
 - **One initial password for all residents**, from the vault.
 - Residents get **no server logins and no database accounts**, only an AD account and a helpdesk login.
+- One flat can have more than one resident, each with their own account.
 - The same file is also the **starting data of the helpdesk application**: blocks, flats, and who lives where.
+- Phone numbers use a dummy range, and emails use the reserved `hogwarts.example` domain.
 
-The example file holds a few rows to show the format. A small script, `tools/generate_residents.py`, creates a full test file with made-up names, blocks and flats.
+The example file holds ten residents across the four blocks, for example `res.harry.g101` (Harry Potter, Gryffindor, G101). A small script, `tools/generate_residents.py`, creates a full test file with 1,000 or more made-up residents.
 
 ### 8.5 `db_accounts.csv`: local database accounts
 
-**Columns:** `database` (`mongodb`, `postgresql`, `neo4j` or `redis`), `account`, `kind`, `permissions`, `finding`
+**Columns:** `database` (`mongodb`, `postgresql`, `neo4j` or `redis`), `account`, `kind`, `permissions`, `description`
 
-Each database role creates the accounts whose `database` column matches it. The `finding` column records what cycle 1 discovery should report, so the expected result is written down before discovery runs. Each account has its own password in the vault.
+Each database role creates the accounts whose `database` column matches it. Each account has its own password in the vault, per database. The admin accounts (`dipl_mongo_admin`, `dipl_pg_admin`, `dipl_neo4j_admin`, `dipl_redis_admin`) are created by the database roles themselves and are not in this file.
 
-**Default data, MongoDB** (application data in `helpdesk_docs`):
+**Format of `permissions`** (several entries separated by `;`):
 
-| account | kind | permissions | finding |
+| Database | Format | Example |
+|---|---|---|
+| MongoDB | `<role>@<database>` | `readWrite@helpdesk_docs` |
+| PostgreSQL | `superuser`, `createrole`, a built-in role such as `pg_monitor`, or `<access>:<database>` with access `owner`, `readwrite` or `read` | `read:helpdesk` |
+| Neo4j | A built-in role name | `editor` |
+| Redis | An ACL rule | `~helpdesk:* +@read +@write` |
+
+**Default data:**
+
+| database | account | kind | permissions |
 |---|---|---|---|
-| `dipl_mongo_admin` | Admin | `root` | Local admin, to keep as break-glass only |
-| `helpdesk_app` | Application | `readWrite` on `helpdesk_docs` | Application password in a config file |
-| `helpdesk_report` | Reporting | `read` on `helpdesk_docs` | Static password |
-| `anita_dba` | Personal | `dbAdminAnyDatabase`, `clusterMonitor` | Person with a local login instead of AD |
-| `dba_shared` | Shared | `root` | Shared login, no personal accountability |
-| `old_etl` | Unused | `readWrite` on `etl_staging` | Not used, should be removed |
+| mongodb | `helpdesk_app` | application | `readWrite@helpdesk_docs` |
+| mongodb | `helpdesk_report` | reporting | `read@helpdesk_docs` |
+| mongodb | `hermione_dba` | personal | `dbAdminAnyDatabase@admin;clusterMonitor@admin` |
+| mongodb | `dba_shared` | shared | `root@admin` |
+| mongodb | `old_etl` | unused | `readWrite@etl_staging` |
+| postgresql | `helpdesk_app` | application | `owner:helpdesk` |
+| postgresql | `helpdesk_report` | reporting | `read:helpdesk` |
+| postgresql | `hermione_dba` | personal | `createrole;pg_monitor` |
+| postgresql | `dba_shared` | shared | `superuser` |
+| postgresql | `old_etl` | unused | `readwrite:etl_staging` |
+| neo4j | `helpdesk_app` | application | `editor` |
+| neo4j | `helpdesk_report` | reporting | `reader` |
+| neo4j | `dba_shared` | shared | `admin` |
+| redis | `helpdesk_app` | application | `~helpdesk:* +@read +@write` |
 
-**Default data, PostgreSQL** (application data in `helpdesk`):
-
-| account | kind | permissions | finding |
-|---|---|---|---|
-| `dipl_pg_admin` | Admin | Superuser | Local admin, to keep as break-glass only |
-| `helpdesk_app` | Application | Owner of the `helpdesk` schema | Application password in a config file |
-| `helpdesk_report` | Reporting | Read-only on the `helpdesk` schema | Static password |
-| `anita_dba` | Personal | `CREATEROLE`, `pg_monitor` | Person with a local login instead of AD |
-| `dba_shared` | Shared | Superuser | Shared login, no personal accountability |
-| `old_etl` | Unused | Read-write on `etl_staging` | Not used, should be removed |
-
-**Default data, Neo4j:**
-
-| account | kind | permissions | finding |
-|---|---|---|---|
-| `dipl_neo4j_admin` | Admin | `admin` | Local admin, to keep as break-glass only |
-| `neo4j` | Built-in | `admin` | Built-in account still enabled |
-| `helpdesk_app` | Application | `editor` | Application password in a config file |
-| `helpdesk_report` | Reporting | `reader` | Static password |
-| `dba_shared` | Shared | `admin` | Shared login, no personal accountability |
-
-**Default data, Redis:**
-
-| account | kind | permissions | finding |
-|---|---|---|---|
-| `dipl_redis_admin` | Admin | All commands, all keys | Local admin, to keep as break-glass only |
-| `helpdesk_app` | Application | Read and write on `helpdesk:*` keys only | Application password in a config file |
-| `monitor` | Monitoring | `INFO` and `PING` only | Static password |
-
-The admin accounts already exist from the database roles. The built-in `neo4j` account is not created by the file; it is listed so discovery's expected result is complete.
-
-Redis Open Source has no LDAP or Kerberos login, so its remediation in cycle 1 uses short-lived ACL users created by Vault instead of AD.
+The `etl_staging` database used by `old_etl` is created along with the account.
 
 ## 9. Later stages
 

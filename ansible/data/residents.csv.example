@@ -1,0 +1,11 @@
+account,first_name,last_name,block,flat,phone,email
+res.harry.g101,Harry,Potter,Gryffindor,G101,+91-90000-00001,harry.potter@hogwarts.example
+res.ron.g102,Ron,Weasley,Gryffindor,G102,+91-90000-00002,ron.weasley@hogwarts.example
+res.ginny.g102,Ginny,Weasley,Gryffindor,G102,+91-90000-00003,ginny.weasley@hogwarts.example
+res.neville.g201,Neville,Longbottom,Gryffindor,G201,+91-90000-00004,neville.longbottom@hogwarts.example
+res.cedric.h101,Cedric,Diggory,Hufflepuff,H101,+91-90000-00005,cedric.diggory@hogwarts.example
+res.hannah.h102,Hannah,Abbott,Hufflepuff,H102,+91-90000-00006,hannah.abbott@hogwarts.example
+res.luna.r101,Luna,Lovegood,Ravenclaw,R101,+91-90000-00007,luna.lovegood@hogwarts.example
+res.cho.r102,Cho,Chang,Ravenclaw,R102,+91-90000-00008,cho.chang@hogwarts.example
+res.draco.s101,Draco,Malfoy,Slytherin,S101,+91-90000-00009,draco.malfoy@hogwarts.example
+res.pansy.s102,Pansy,Parkinson,Slytherin,S102,+91-90000-00010,pansy.parkinson@hogwarts.example
