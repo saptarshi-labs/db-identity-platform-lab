@@ -108,40 +108,42 @@ Each subnet has its own network security group. Database ports are open only fro
 | Neo4j | Who lives in which flat, which vendor covers which skill and block, escalation paths | Relationships and paths between people and places |
 | Redis | Sessions, notification queue, cached counts for dashboards | Short-lived, fast data |
 
+**Set-up and onboarding.** The application serves one society (single tenant). Its admin screen covers the first set-up:
+
+1. **Create the data model.** The application creates its own databases, tables and collections (Django migrations for PostgreSQL, and the application itself for MongoDB and Neo4j). Ansible does not create any application data structures.
+2. **Upload the society's data.** The application admin uploads two CSV files (section 8.3): the society's people and its residents. The application creates their AD accounts and group memberships, and loads blocks, flats and residents into the databases.
+3. **Create the society's database accounts and hand over.** The application creates the database roles and accounts the society needs (section 8.4), then the society's own admin takes over.
+
 **How it is built and run:**
 
 - Python with **Django**: server-rendered pages, forms and the admin site, no separate front-end project.
 - Database drivers: Django's own layer for PostgreSQL, `pymongo` for MongoDB, the `neo4j` driver, and `redis-py`.
 - Packaged as a **Docker image**, built on the Pipeline VM and deployed by Ansible: on the Dev server in Dev, and on the application server in UAT.
 - Users log in with their **AD account** (LDAPS to the domain controller). AD groups decide the role in the app.
-- The app connects to the databases with **local database accounts** in the starting state. Their passwords come from the Ansible vault at deploy time.
+- The application uses **two local accounts in each database** (section 8.2): a runtime account for everyday work, and a provisioning account used only by the set-up and onboarding screens. The everyday account never holds admin rights.
 
 ## 7. Identity in the starting state
 
-| What | Where it lives at the start |
-|---|---|
-| Staff, workers and residents | AD, from the master data files (section 8) |
-| Groups (who can do what) | AD |
-| Linux logins on every server | AD, through SSSD. Local `labadmin` stays as a fallback |
-| `sudo` rights | AD group `dipl-linux-admins` |
-| Application service accounts | AD |
-| Logins to the helpdesk application | AD, over LDAPS |
-| **Database logins** | **Local to each database** (section 8.2) |
+| What | Created by | Where it lives |
+|---|---|---|
+| IT staff (Linux admins, DBAs, developers) and service accounts | Ansible, from IT's own list (section 8.1) | AD |
+| Groups (who can do what) | Ansible (section 8.1) | AD |
+| Society people: facility managers, vendors, helpdesk admins, residents | The application's upload screen (section 8.3) | AD |
+| Linux logins on every server | Ansible, through SSSD. Local `labadmin` stays as a fallback | AD |
+| `sudo` rights | Ansible | AD group `dipl-linux-admins` |
+| Logins to the helpdesk application | The application | AD, over LDAPS |
+| **Database admin and application accounts** | **Ansible (section 8.2)** | **Local to each database** |
+| **Society database accounts** | **The application, at onboarding (section 8.4)** | **Local to each database** |
 
 The lab domain is `dipl.internal` (Kerberos realm `DIPL.INTERNAL`), with an internal certificate authority that issues the domain controller's LDAPS certificate. Every Linux server trusts that CA.
 
-## 8. Master data: who exists at the start
+## 8. Accounts and master data
 
-The roles never contain account names. They read them from **master data files** in CSV format, kept in `ansible/data/`, which can be filled in with Excel by someone who does not use Ansible. This is the same rule as for Terraform: no values in the code.
+Account names are never written in the roles or the application code. They come from CSV files, which can be filled in with Excel, or from settings. Passwords are never in a CSV file: they are kept in the Ansible vault for each environment, or set by the application at onboarding.
 
-- **Committed:** an example of each file (`staff.csv.example`, `residents.csv.example`, `db_accounts.csv.example`), holding the default data described below.
-- **Local, not committed:** the real files (`staff.csv`, `residents.csv`, `db_accounts.csv`), copied from the examples and edited.
-- **No passwords in any CSV file.** Passwords are kept in the Ansible vault for each environment.
-- **Checked before anything is created.** The roles stop with a clear message on a missing column, a duplicate account, a group that does not exist, or a name that breaks the naming convention.
+The default data describes a single society called **Hogwarts**, with four blocks named after its houses: Gryffindor, Hufflepuff, Ravenclaw and Slytherin.
 
-The default data describes a society called **Hogwarts**, with four blocks named after its houses: Gryffindor, Hufflepuff, Ravenclaw and Slytherin.
-
-### 8.1 Naming convention
+**Naming convention:**
 
 | Object | Pattern | Example |
 |---|---|---|
@@ -150,15 +152,13 @@ The default data describes a society called **Hogwarts**, with four blocks named
 | Resident account | `res.<first name>.<flat>` | `res.harry.g101` |
 | Service account | `svc-<system>-<purpose>` | `svc-helpdesk-ldap` |
 | AD group | `<prefix>-<team or app role>` | `dipl-dbas` |
-| Local database account | `<purpose>` or `<first name>_dba` | `helpdesk_app`, `hermione_dba` |
+| Local database account | `<system>_<purpose>` | `helpdesk_app` |
 
-Job prefixes: `ops` (operations), `dba` (database team), `dev` (developer), `fm` (facility manager), `hd` (helpdesk admin), `ven` (vendor), `res` (resident).
+Job prefixes: `ops` (operations), `dba` (database team), `dev` (developer), `fm` (facility manager), `hd` (helpdesk admin), `ven` (vendor), `res` (resident). Flat numbers start with the first letter of the block: `G101` is in Gryffindor.
 
-Flat numbers start with the first letter of the block: `G101` is in Gryffindor, `S102` in Slytherin.
+### 8.1 Created by Ansible in AD
 
-### 8.2 Groups
-
-Groups are part of the design, not changing data, so they are defined in the AD role's defaults. All AD objects sit under the `Lab` OU.
+**Groups,** part of the design, defined in the AD accounts role's defaults. All AD objects sit under the `Lab` OU.
 
 | Group | Purpose |
 |---|---|
@@ -170,13 +170,11 @@ Groups are part of the design, not changing data, so they are defined in the AD 
 | `dipl-helpdesk-vendors` | Helpdesk role: Vendor |
 | `dipl-helpdesk-admins` | Helpdesk role: Admin |
 
-### 8.3 `staff.csv`: operations teams, workers and service accounts
+**OUs:** `Groups`, `Users` (IT staff), `ServiceAccounts`, `SocietyStaff` and `Residents`.
 
-**Columns:** `account`, `type` (`person` or `service`), `first_name`, `last_name`, `job`, `groups` (several separated by `;`), `description`
+**IT staff and service accounts,** from `ansible/data/staff.csv` (the committed example is `staff.csv.example`; the real file stays local).
 
-Staff accounts are created in `OU=Users`, service accounts in `OU=ServiceAccounts`. Each account has its own password in the vault.
-
-**Default data:**
+Columns: `account`, `type` (`person` or `service`), `first_name`, `last_name`, `job`, `groups` (several separated by `;`), `description`
 
 | account | type | name | job | groups |
 |---|---|---|---|---|
@@ -184,63 +182,57 @@ Staff accounts are created in `OU=Users`, service accounts in `OU=ServiceAccount
 | `dba.hermione` | person | Hermione Granger | Database administrator | `dipl-dbas` |
 | `dba.percy` | person | Percy Weasley | Database administrator | `dipl-dbas` |
 | `dev.fred` | person | Fred Weasley | Developer | `dipl-developers` |
-| `fm.argus` | person | Argus Filch | Facility manager | `dipl-helpdesk-facility` |
-| `ven.plumbing` | person | Myrtle Warren | Vendor (plumbing) | `dipl-helpdesk-vendors` |
-| `ven.electrical` | person | Mundungus Fletcher | Vendor (electrical) | `dipl-helpdesk-vendors` |
-| `hd.minerva` | person | Minerva McGonagall | Helpdesk admin | `dipl-helpdesk-admins` |
-| `svc-helpdesk-ldap` | service | | Helpdesk application | |
+| `svc-helpdesk-ldap` | service | | Helpdesk application: reads users and groups at login | |
+| `svc-helpdesk-provision` | service | | Helpdesk application: creates society people at upload | |
 
-The test users `lab.user1` and `lab.user2` from the AD role's first version are replaced by this data.
+`svc-helpdesk-provision` gets rights to create and change accounts **only** in the `SocietyStaff` and `Residents` OUs, and to manage members of the helpdesk groups. It is not a domain admin.
 
-### 8.4 `residents.csv`: residents
+The test users `lab.user1` and `lab.user2` from the AD role's first version are removed.
 
-**Columns:** `account`, `first_name`, `last_name`, `block`, `flat`, `phone`, `email`
+### 8.2 Created by Ansible in the databases
 
-- Created in their own OU, `OU=Residents`, and added to `dipl-helpdesk-residents`.
-- Provided by the society's management office, with any number of rows. Residents are created in **one bulk step** on the domain controller that adds only the accounts that do not exist yet, so the load works the same for a few residents or thousands.
-- **One initial password for all residents**, from the vault.
-- Residents get **no server logins and no database accounts**, only an AD account and a helpdesk login.
-- One flat can have more than one resident, each with their own account.
-- The same file is also the **starting data of the helpdesk application**: blocks, flats, and who lives where.
-- Phone numbers use a dummy range, and emails use the reserved `hogwarts.example` domain.
+The admin accounts already exist from the database roles. The two application accounts are added to each database role.
 
-The example file holds ten residents across the four blocks, for example `res.harry.g101` (Harry Potter, Gryffindor, G101).
+| Account | MongoDB | PostgreSQL | Neo4j | Redis |
+|---|---|---|---|---|
+| `dipl_<db>_admin` | Admin (`root`) | Superuser | `admin` | All commands |
+| `helpdesk_app` | Runtime: read and write on the helpdesk databases | Runtime: owns the helpdesk data | Runtime: read and write | Read and write on `helpdesk:*` keys |
+| `helpdesk_provisioner` | Creates the helpdesk databases, roles and users | `CREATEDB`, `CREATEROLE` | Manages users and roles | (none) |
 
-### 8.5 `db_accounts.csv`: local database accounts
+### 8.3 Uploaded through the application
 
-**Columns:** `database` (`mongodb`, `postgresql`, `neo4j` or `redis`), `account`, `kind`, `permissions`, `description`
+Two CSV files, uploaded by the application admin on the set-up screen. The application checks them before loading anything (missing columns, duplicates, names that break the naming convention), and adds only the accounts that do not exist yet, so the upload works the same for a few rows or thousands.
 
-Each database role creates the accounts whose `database` column matches it. Each account has its own password in the vault, per database. The admin accounts (`dipl_mongo_admin`, `dipl_pg_admin`, `dipl_neo4j_admin`, `dipl_redis_admin`) are created by the database roles themselves and are not in this file.
+**`society_staff.csv`:** facility managers, vendors and helpdesk admins, created in `OU=SocietyStaff`.
 
-**Format of `permissions`** (several entries separated by `;`):
+Columns: `account`, `first_name`, `last_name`, `job`, `groups`, `description`
 
-| Database | Format | Example |
-|---|---|---|
-| MongoDB | `<role>@<database>` | `readWrite@helpdesk_docs` |
-| PostgreSQL | `superuser`, `createrole`, a built-in role such as `pg_monitor`, or `<access>:<database>` with access `owner`, `readwrite` or `read` | `read:helpdesk` |
-| Neo4j | A built-in role name | `editor` |
-| Redis | An ACL rule | `~helpdesk:* +@read +@write` |
-
-**Default data:**
-
-| database | account | kind | permissions |
+| account | name | job | groups |
 |---|---|---|---|
-| mongodb | `helpdesk_app` | application | `readWrite@helpdesk_docs` |
-| mongodb | `helpdesk_report` | reporting | `read@helpdesk_docs` |
-| mongodb | `hermione_dba` | personal | `dbAdminAnyDatabase@admin;clusterMonitor@admin` |
-| mongodb | `dba_shared` | shared | `root@admin` |
-| mongodb | `old_etl` | unused | `readWrite@etl_staging` |
-| postgresql | `helpdesk_app` | application | `owner:helpdesk` |
-| postgresql | `helpdesk_report` | reporting | `read:helpdesk` |
-| postgresql | `hermione_dba` | personal | `createrole;pg_monitor` |
-| postgresql | `dba_shared` | shared | `superuser` |
-| postgresql | `old_etl` | unused | `readwrite:etl_staging` |
-| neo4j | `helpdesk_app` | application | `editor` |
-| neo4j | `helpdesk_report` | reporting | `reader` |
-| neo4j | `dba_shared` | shared | `admin` |
-| redis | `helpdesk_app` | application | `~helpdesk:* +@read +@write` |
+| `fm.argus` | Argus Filch | Facility manager | `dipl-helpdesk-facility` |
+| `ven.plumbing` | Myrtle Warren | Vendor (plumbing) | `dipl-helpdesk-vendors` |
+| `ven.electrical` | Mundungus Fletcher | Vendor (electrical) | `dipl-helpdesk-vendors` |
+| `hd.minerva` | Minerva McGonagall | Helpdesk admin | `dipl-helpdesk-admins` |
 
-The `etl_staging` database used by `old_etl` is created along with the account.
+**`residents.csv`:** provided by the society's management office, created in `OU=Residents` and added to `dipl-helpdesk-residents`. The same file loads the society's blocks, flats and residents into the databases.
+
+Columns: `account`, `first_name`, `last_name`, `block`, `flat`, `phone`, `email`
+
+The example holds ten residents across the four blocks, for example `res.harry.g101` (Harry Potter, Gryffindor, G101). One flat can have more than one resident. Phone numbers use a dummy range, and emails use the reserved `hogwarts.example` domain.
+
+Example files for both are kept with the application code.
+
+### 8.4 Created by the application at onboarding
+
+At onboarding, the application uses `helpdesk_provisioner` to create the society's database roles and accounts, then hands them over to the society:
+
+| Database | Roles | Accounts |
+|---|---|---|
+| MongoDB | `helpdesk_rw`, `helpdesk_read` | `helpdesk_report` (member of `helpdesk_read`) |
+| PostgreSQL | `helpdesk_rw`, `helpdesk_read`, with default privileges for future tables | `helpdesk_report` (member of `helpdesk_read`) |
+| Neo4j | `helpdesk_rw`, `helpdesk_read` | `helpdesk_report` (member of `helpdesk_read`) |
+
+Privileges are given to roles, and accounts are members of roles, so access is managed by membership rather than by granting to each account.
 
 ## 9. Later stages
 
