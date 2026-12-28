@@ -1,0 +1,5 @@
+account,first_name,last_name,job,groups,description
+fm.argus,Argus,Filch,Facility manager,dipl-fixit-facility,Hogwarts caretaker and facility manager
+ven.plumbing,Myrtle,Warren,Vendor (plumbing),dipl-fixit-vendors,Plumbing vendor contact
+ven.electrical,Mundungus,Fletcher,Vendor (electrical),dipl-fixit-vendors,Electrical vendor contact
+hd.minerva,Minerva,McGonagall,Helpdesk admin,dipl-fixit-admins,Runs FixIt for the society

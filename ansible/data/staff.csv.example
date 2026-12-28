@@ -2,9 +2,6 @@ account,type,first_name,last_name,job,groups,description
 ops.arthur,person,Arthur,Weasley,Linux administrator,dipl-linux-admins,Runs the Linux servers
 dba.hermione,person,Hermione,Granger,Database administrator,dipl-dbas,Lead DBA
 dba.percy,person,Percy,Weasley,Database administrator,dipl-dbas,DBA
-dev.fred,person,Fred,Weasley,Developer,dipl-developers,Builds the helpdesk application
-fm.argus,person,Argus,Filch,Facility manager,dipl-helpdesk-facility,Hogwarts caretaker and facility manager
-ven.plumbing,person,Myrtle,Warren,Vendor (plumbing),dipl-helpdesk-vendors,Plumbing vendor contact
-ven.electrical,person,Mundungus,Fletcher,Vendor (electrical),dipl-helpdesk-vendors,Electrical vendor contact
-hd.minerva,person,Minerva,McGonagall,Helpdesk admin,dipl-helpdesk-admins,Runs the helpdesk for the society
-svc-helpdesk-ldap,service,,,Helpdesk application,,Reads users and groups from AD for helpdesk logins
+dev.fred,person,Fred,Weasley,Developer,dipl-developers,Builds FixIt
+svc-fixit-ldap,service,,,FixIt,,Reads users and groups from AD when someone logs in to FixIt
+svc-fixit-setup,service,,,FixIt,,Creates society people in AD when FixIt's admin uploads them
