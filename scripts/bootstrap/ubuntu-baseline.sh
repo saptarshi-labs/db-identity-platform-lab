@@ -1,5 +1,5 @@
 #!/bin/bash
-# Sets up an Ubuntu 22.04 server for the lab (run: sudo bash ubuntu-baseline.sh [base|control]).
+# Sets up an Ubuntu 22.04 server for the lab
 
 set -e
 export DEBIAN_FRONTEND=noninteractive
