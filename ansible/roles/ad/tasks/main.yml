@@ -83,35 +83,24 @@
         path: "{{ad_domain_dn}}"
         state: present
 
-    - name: Create the OUs under it
+    - name: Create the service accounts OU
       microsoft.ad.ou:
-        name: "{{item}}"
+        name: "{{ad_service_ou}}"
         path: "OU={{ad_base_ou}},{{ad_domain_dn}}"
         state: present
-      loop: "{{ad_child_ous}}"
 
-    # Test users and group
-    - name: Create the test group
-      microsoft.ad.group:
-        name: "{{ad_test_group}}"
-        scope: global
-        path: "OU=Groups,OU={{ad_base_ou}},{{ad_domain_dn}}"
-        state: present
-
-    - name: Create the test users
+    # Account used by the platform checks
+    - name: Create the check account
       microsoft.ad.user:
-        name: "{{item}}"
-        upn: "{{item}}@{{ad_domain_name}}"
-        password: "{{vault_ad_test_user_password}}"
+        name: "{{ad_check_account}}"
+        upn: "{{ad_check_account}}@{{ad_domain_name}}"
+        password: "{{vault_ad_check_password}}"
         update_password: when_changed
         password_never_expires: true
         enabled: true
-        path: "OU=Users,OU={{ad_base_ou}},{{ad_domain_dn}}"
-        groups:
-          add:
-            - "{{ad_test_group}}"
+        description: Used only by the platform checks
+        path: "OU={{ad_service_ou}},OU={{ad_base_ou}},{{ad_domain_dn}}"
         state: present
-      loop: "{{ad_test_users}}"
 
     # CA certificate for the control machine
     - name: Write the CA certificate in a format Linux can read

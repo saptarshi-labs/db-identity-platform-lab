@@ -41,17 +41,17 @@
         - "secrets/vault_{{ lab_env }}.yml"
       no_log: true
 
-    - name: Read the domain, services and test group from the domain controller
+    - name: Read the domain, services and check account from the domain controller
       ansible.windows.win_powershell:
         parameters:
-          Group: "{{ad_test_group}}"
+          Account: "{{ad_check_account}}"
         script: |
-          param([string]$Group)
+          param([string]$Account)
           $Ansible.Changed = $false
           @{
               domain   = (Get-ADDomain).DNSRoot
               services = @(Get-Service NTDS, DNS, CertSvc | Where-Object Status -eq 'Running').Count
-              members  = @(Get-ADGroupMember $Group | Select-Object -ExpandProperty SamAccountName)
+              check    = [bool](Get-ADUser -Filter "SamAccountName -eq '$Account'")
           }
       become: true
       become_method: runas
@@ -72,11 +72,11 @@
         fail_msg: "AD: only {{dc_info.output[0].services}} of AD DS, DNS and the certificate authority are running"
         success_msg: "AD: AD DS, DNS and the certificate authority are running"
 
-    - name: Check the test group
+    - name: Check the check account exists
       ansible.builtin.assert:
-        that: (dc_info.output[0].members | sort) == (ad_test_users | sort)
-        fail_msg: "AD: the test group has {{dc_info.output[0].members | join(', ')}}, expected {{ad_test_users | join(', ')}}"
-        success_msg: "AD: the test group has {{ad_test_users | length}} users"
+        that: dc_info.output[0].check
+        fail_msg: "AD: the check account {{ad_check_account}} is missing"
+        success_msg: "AD: the check account {{ad_check_account}} exists"
 
     - name: Check the LDAPS certificate from the control machine
       ansible.builtin.command:
@@ -123,8 +123,8 @@
       ansible.builtin.command:
         argv:
           - kinit
-          - "{{ad_test_users[0]}}@{{ad_domain_name | upper}}"
-        stdin: "{{vault_ad_test_user_password}}"
+          - "{{ad_check_account}}@{{ad_domain_name | upper}}"
+        stdin: "{{vault_ad_check_password}}"
       environment:
         KRB5_CONFIG: /tmp/lab-krb5.conf
         KRB5CCNAME: /tmp/lab-krb5cc
@@ -149,8 +149,8 @@
     - name: Check the Kerberos ticket
       ansible.builtin.assert:
         that: kinit_check.rc == 0
-        fail_msg: "AD: no Kerberos ticket for {{ad_test_users[0]}}"
-        success_msg: "AD: Kerberos ticket issued for {{ad_test_users[0]}}"
+        fail_msg: "AD: no Kerberos ticket for {{ad_check_account}}"
+        success_msg: "AD: Kerberos ticket issued for {{ad_check_account}}"
 
 - name: Validate common setup on database servers
   hosts: databases
@@ -228,8 +228,8 @@
       ansible.builtin.command:
         argv:
           - kinit
-          - "{{ad_test_users[0]}}@{{ad_client_realm}}"
-        stdin: "{{vault_ad_test_user_password}}"
+          - "{{ad_check_account}}@{{ad_client_realm}}"
+        stdin: "{{vault_ad_check_password}}"
       environment:
         KRB5CCNAME: "/tmp/adclient-krb5cc-{{inventory_hostname}}"
       register: client_kinit
@@ -238,7 +238,7 @@
       no_log: true
       when: dc_fqdn is defined
 
-    - name: Look up a user over LDAPS by name, logged in with the ticket
+    - name: Look up the check account over LDAPS by name, logged in with the ticket
       ansible.builtin.command:
         argv:
           - ldapsearch
@@ -251,8 +251,8 @@
           - -H
           - "ldaps://{{dc_fqdn}}"
           - -b
-          - "OU=Users,OU={{ad_base_ou}},{{ad_domain_dn}}"
-          - "(sAMAccountName={{ad_test_users[1]}})"
+          - "OU={{ad_service_ou}},OU={{ad_base_ou}},{{ad_domain_dn}}"
+          - "(sAMAccountName={{ad_check_account}})"
           - sAMAccountName
       environment:
         KRB5CCNAME: "/tmp/adclient-krb5cc-{{inventory_hostname}}"
@@ -279,9 +279,9 @@
       ansible.builtin.assert:
         that:
           - client_ldap.rc == 0
-          - "'sAMAccountName: ' + ad_test_users[1] in client_ldap.stdout"
+          - "'sAMAccountName: ' + ad_check_account in client_ldap.stdout"
         fail_msg: "Domain: LDAPS lookup failed ({{client_ldap.stderr | default('') | trim}})"
-        success_msg: "Domain: LDAPS lookup of {{ad_test_users[1]}} by name works, with a Kerberos login"
+        success_msg: "Domain: LDAPS lookup of {{ad_check_account}} by name works, with a Kerberos login"
       when: dc_fqdn is defined
 
 - name: Validate MongoDB servers

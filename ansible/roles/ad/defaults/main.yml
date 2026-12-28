@@ -13,13 +13,7 @@ ad_ca_cert_on_control: "{{lookup('env', 'HOME')}}/lab-certs/{{lab_prefix}}-{{lab
 
 # Directory layout
 ad_base_ou: Lab
-ad_child_ous:
-  - Groups
-  - ServiceAccounts
-  - Users
+ad_service_ou: ServiceAccounts
 
-# Test users and group
-ad_test_group: "{{lab_prefix}}-lab-users"
-ad_test_users:
-  - lab.user1
-  - lab.user2
+# Account used by the platform checks
+ad_check_account: svc-lab-check
