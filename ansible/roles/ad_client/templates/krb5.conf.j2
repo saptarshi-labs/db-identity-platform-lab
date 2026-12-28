@@ -1,0 +1,14 @@
+# Kerberos settings for the AD domain
+
+[libdefaults]
+    default_realm = {{ad_client_realm}}
+    dns_lookup_kdc = true
+    dns_lookup_realm = false
+    rdns = false
+    forwardable = true
+    ticket_lifetime = 24h
+    renew_lifetime = 7d
+
+[domain_realm]
+    .{{ad_client_domain_name}} = {{ad_client_realm}}
+    {{ad_client_domain_name}} = {{ad_client_realm}}

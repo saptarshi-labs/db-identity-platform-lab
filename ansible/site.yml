@@ -19,6 +19,13 @@
   roles:
     - common
 
+- name: Domain client setup on Linux servers
+  hosts: control:databases
+  become: true
+  tags: common
+  roles:
+    - ad_client
+
 - name: MongoDB servers
   hosts: mongodb
   become: true

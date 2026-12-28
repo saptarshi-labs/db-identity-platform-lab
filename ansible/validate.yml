@@ -187,6 +187,103 @@
         fail_msg: "vm.swappiness is {{swappiness.stdout}}, expected {{common_swappiness}}"
         success_msg: "vm.swappiness is {{swappiness.stdout}}"
 
+- name: Validate the domain client setup on Linux servers
+  hosts: control:databases
+  become: false
+  tags: common
+  tasks:
+    - name: Load the expected values and this environment's secrets
+      ansible.builtin.include_vars:
+        file: "{{item}}"
+      loop:
+        - roles/ad_client/defaults/main.yml
+        - roles/ad/defaults/main.yml
+        - "secrets/vault_{{ lab_env }}.yml"
+      no_log: true
+
+    - name: Work out the domain controller's name
+      ansible.builtin.set_fact:
+        dc_fqdn: "{{groups['ad'][0]}}.{{ad_client_domain_name}}"
+      when: groups['ad'] is defined
+
+    - name: Look up the domain controller by name
+      ansible.builtin.command:
+        argv:
+          - getent
+          - ahostsv4
+          - "{{dc_fqdn}}"
+      register: dc_lookup
+      changed_when: false
+      failed_when: false
+      when: dc_fqdn is defined
+
+    - name: Check the domain controller's name resolves
+      ansible.builtin.assert:
+        that: dc_lookup.rc == 0
+        fail_msg: "Domain: {{dc_fqdn}} does not resolve"
+        success_msg: "Domain: {{dc_fqdn}} resolves to {{dc_lookup.stdout_lines[0].split()[0] | default('')}}"
+      when: dc_fqdn is defined
+
+    - name: Get a Kerberos ticket with the system settings
+      ansible.builtin.command:
+        argv:
+          - kinit
+          - "{{ad_test_users[0]}}@{{ad_client_realm}}"
+        stdin: "{{vault_ad_test_user_password}}"
+      environment:
+        KRB5CCNAME: "/tmp/adclient-krb5cc-{{inventory_hostname}}"
+      register: client_kinit
+      changed_when: false
+      failed_when: false
+      no_log: true
+      when: dc_fqdn is defined
+
+    - name: Look up a user over LDAPS by name, logged in with the ticket
+      ansible.builtin.command:
+        argv:
+          - ldapsearch
+          - -LLL
+          - -Q
+          - -Y
+          - GSSAPI
+          - -O
+          - maxssf=0
+          - -H
+          - "ldaps://{{dc_fqdn}}"
+          - -b
+          - "OU=Users,OU={{ad_base_ou}},{{ad_domain_dn}}"
+          - "(sAMAccountName={{ad_test_users[1]}})"
+          - sAMAccountName
+      environment:
+        KRB5CCNAME: "/tmp/adclient-krb5cc-{{inventory_hostname}}"
+      register: client_ldap
+      changed_when: false
+      failed_when: false
+      when: dc_fqdn is defined
+
+    - name: Remove the Kerberos ticket
+      ansible.builtin.file:
+        path: "/tmp/adclient-krb5cc-{{inventory_hostname}}"
+        state: absent
+      changed_when: false
+      when: dc_fqdn is defined
+
+    - name: Check the Kerberos ticket
+      ansible.builtin.assert:
+        that: client_kinit.rc == 0
+        fail_msg: "Domain: no Kerberos ticket with the system settings"
+        success_msg: "Domain: Kerberos ticket issued with the system settings"
+      when: dc_fqdn is defined
+
+    - name: Check the LDAPS lookup
+      ansible.builtin.assert:
+        that:
+          - client_ldap.rc == 0
+          - "'sAMAccountName: ' + ad_test_users[1] in client_ldap.stdout"
+        fail_msg: "Domain: LDAPS lookup failed ({{client_ldap.stderr | default('') | trim}})"
+        success_msg: "Domain: LDAPS lookup of {{ad_test_users[1]}} by name works, with a Kerberos login"
+      when: dc_fqdn is defined
+
 - name: Validate MongoDB servers
   hosts: mongodb
   become: true

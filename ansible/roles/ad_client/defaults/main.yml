@@ -1,0 +1,7 @@
+# Domain
+ad_client_domain_name: "{{lab_prefix}}.internal"
+ad_client_realm: "{{ad_client_domain_name | upper}}"
+
+# CA certificate
+ad_client_ca_cert_on_control: "{{lookup('env', 'HOME')}}/lab-certs/{{lab_prefix}}-{{lab_env}}-ca.crt"
+ad_client_ca_cert_name: "{{lab_prefix}}-lab-ca.crt"
