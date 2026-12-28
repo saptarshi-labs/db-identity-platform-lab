@@ -84,9 +84,9 @@ Each subnet has its own network security group. Database ports are open only fro
 - PostgreSQL is the only database behind a load balancer. The others use driver-side routing.
 - How PostgreSQL fails over (manual promotion or a tool such as Patroni) is decided in the UAT stage.
 
-## 6. The application: community helpdesk
+## 6. The application: FixIt, a community helpdesk
 
-**The problem it solves:** in an apartment community (the default data names it Hogwarts, with four blocks), residents report problems (plumbing, power, lifts, common areas) by phone or chat groups, and requests get lost. The helpdesk gives one place to raise a request, assign it to the right vendor, follow progress and close it.
+**The problem it solves:** in an apartment community (the default data names it Hogwarts, with four blocks), residents report problems (plumbing, power, lifts, common areas) by phone or chat groups, and requests get lost. FixIt gives one place to raise a request, assign it to the right vendor, follow progress and close it.
 
 **Users and roles:**
 
@@ -131,7 +131,7 @@ Each subnet has its own network security group. Database ports are open only fro
 | Society people: facility managers, vendors, helpdesk admins, residents | The application's upload screen (section 8.3) | AD |
 | Linux logins on every server | Ansible, through SSSD. Local `labadmin` stays as a fallback | AD |
 | `sudo` rights | Ansible | AD group `dipl-linux-admins` |
-| Logins to the helpdesk application | The application | AD, over LDAPS |
+| Logins to FixIt | The application | AD, over LDAPS |
 | **Database admin and application accounts** | **Ansible (section 8.2)** | **Local to each database** |
 | **Society database accounts** | **The application, at onboarding (section 8.4)** | **Local to each database** |
 
@@ -150,9 +150,9 @@ The default data describes a single society called **Hogwarts**, with four block
 | Staff account | `<job prefix>.<first name>` | `dba.hermione` |
 | Vendor account | `ven.<trade>` | `ven.plumbing` |
 | Resident account | `res.<first name>.<flat>` | `res.harry.g101` |
-| Service account | `svc-<system>-<purpose>` | `svc-helpdesk-ldap` |
+| Service account | `svc-<system>-<purpose>` | `svc-fixit-ldap` |
 | AD group | `<prefix>-<team or app role>` | `dipl-dbas` |
-| Local database account | `<system>_<purpose>` | `helpdesk_app` |
+| Local database account | `<system>_<purpose>` | `fixit_runtime` |
 
 Job prefixes: `ops` (operations), `dba` (database team), `dev` (developer), `fm` (facility manager), `hd` (helpdesk admin), `ven` (vendor), `res` (resident). Flat numbers start with the first letter of the block: `G101` is in Gryffindor.
 
@@ -165,10 +165,10 @@ Job prefixes: `ops` (operations), `dba` (database team), `dev` (developer), `fm`
 | `dipl-linux-admins` | Log in to every Linux server, with `sudo` |
 | `dipl-dbas` | Log in to database servers and the Pipeline VM |
 | `dipl-developers` | Log in to the Dev server |
-| `dipl-helpdesk-residents` | Helpdesk role: Resident |
-| `dipl-helpdesk-facility` | Helpdesk role: Facility manager |
-| `dipl-helpdesk-vendors` | Helpdesk role: Vendor |
-| `dipl-helpdesk-admins` | Helpdesk role: Admin |
+| `dipl-fixit-residents` | FixIt role: Resident |
+| `dipl-fixit-facility` | FixIt role: Facility manager |
+| `dipl-fixit-vendors` | FixIt role: Vendor |
+| `dipl-fixit-admins` | FixIt role: Admin |
 
 **OUs:** `Groups`, `Users` (IT staff), `ServiceAccounts`, `SocietyStaff` and `Residents`.
 
@@ -182,10 +182,10 @@ Columns: `account`, `type` (`person` or `service`), `first_name`, `last_name`, `
 | `dba.hermione` | person | Hermione Granger | Database administrator | `dipl-dbas` |
 | `dba.percy` | person | Percy Weasley | Database administrator | `dipl-dbas` |
 | `dev.fred` | person | Fred Weasley | Developer | `dipl-developers` |
-| `svc-helpdesk-ldap` | service | | Helpdesk application: reads users and groups at login | |
-| `svc-helpdesk-provision` | service | | Helpdesk application: creates society people at upload | |
+| `svc-fixit-ldap` | service | | FixIt: reads users and groups at login | |
+| `svc-fixit-setup` | service | | FixIt: creates society people at upload | |
 
-`svc-helpdesk-provision` gets rights to create and change accounts **only** in the `SocietyStaff` and `Residents` OUs, and to manage members of the helpdesk groups. It is not a domain admin.
+`svc-fixit-setup` gets rights to create and change accounts **only** in the `SocietyStaff` and `Residents` OUs, and to manage members of the FixIt groups. It is not a domain admin.
 
 The test users `lab.user1` and `lab.user2` from the AD role's first version are removed.
 
@@ -196,8 +196,8 @@ The admin accounts already exist from the database roles. The two application ac
 | Account | MongoDB | PostgreSQL | Neo4j | Redis |
 |---|---|---|---|---|
 | `dipl_<db>_admin` | Admin (`root`) | Superuser | `admin` | All commands |
-| `helpdesk_app` | Runtime: read and write on the helpdesk databases | Runtime: owns the helpdesk data | Runtime: read and write | Read and write on `helpdesk:*` keys |
-| `helpdesk_provisioner` | Creates the helpdesk databases, roles and users | `CREATEDB`, `CREATEROLE` | Manages users and roles | (none) |
+| `fixit_runtime` | Runtime: read and write on the FixIt databases | Runtime: owns the FixIt data | Runtime: read and write | Read and write on `fixit:*` keys |
+| `fixit_setup` | Creates the FixIt databases, roles and users | `CREATEDB`, `CREATEROLE` | Manages users and roles | (none) |
 
 ### 8.3 Uploaded through the application
 
@@ -209,12 +209,12 @@ Columns: `account`, `first_name`, `last_name`, `job`, `groups`, `description`
 
 | account | name | job | groups |
 |---|---|---|---|
-| `fm.argus` | Argus Filch | Facility manager | `dipl-helpdesk-facility` |
-| `ven.plumbing` | Myrtle Warren | Vendor (plumbing) | `dipl-helpdesk-vendors` |
-| `ven.electrical` | Mundungus Fletcher | Vendor (electrical) | `dipl-helpdesk-vendors` |
-| `hd.minerva` | Minerva McGonagall | Helpdesk admin | `dipl-helpdesk-admins` |
+| `fm.argus` | Argus Filch | Facility manager | `dipl-fixit-facility` |
+| `ven.plumbing` | Myrtle Warren | Vendor (plumbing) | `dipl-fixit-vendors` |
+| `ven.electrical` | Mundungus Fletcher | Vendor (electrical) | `dipl-fixit-vendors` |
+| `hd.minerva` | Minerva McGonagall | Helpdesk admin | `dipl-fixit-admins` |
 
-**`residents.csv`:** provided by the society's management office, created in `OU=Residents` and added to `dipl-helpdesk-residents`. The same file loads the society's blocks, flats and residents into the databases.
+**`residents.csv`:** provided by the society's management office, created in `OU=Residents` and added to `dipl-fixit-residents`. The same file loads the society's blocks, flats and residents into the databases.
 
 Columns: `account`, `first_name`, `last_name`, `block`, `flat`, `phone`, `email`
 
@@ -224,13 +224,13 @@ Example files for both are kept with the application code.
 
 ### 8.4 Created by the application at onboarding
 
-At onboarding, the application uses `helpdesk_provisioner` to create the society's database roles and accounts, then hands them over to the society:
+At onboarding, the application uses `fixit_setup` to create the society's database roles and accounts, then hands them over to the society:
 
 | Database | Roles | Accounts |
 |---|---|---|
-| MongoDB | `helpdesk_rw`, `helpdesk_read` | `helpdesk_report` (member of `helpdesk_read`) |
-| PostgreSQL | `helpdesk_rw`, `helpdesk_read`, with default privileges for future tables | `helpdesk_report` (member of `helpdesk_read`) |
-| Neo4j | `helpdesk_rw`, `helpdesk_read` | `helpdesk_report` (member of `helpdesk_read`) |
+| MongoDB | `fixit_rw`, `fixit_read` | `fixit_report` (member of `fixit_read`) |
+| PostgreSQL | `fixit_rw`, `fixit_read`, with default privileges for future tables | `fixit_report` (member of `fixit_read`) |
+| Neo4j | `fixit_rw`, `fixit_read` | `fixit_report` (member of `fixit_read`) |
 
 Privileges are given to roles, and accounts are members of roles, so access is managed by membership rather than by granting to each account.
 
