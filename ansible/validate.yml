@@ -853,6 +853,78 @@
         fail_msg: "Neo4j: the default neo4j/neo4j login was accepted"
         success_msg: "Neo4j: the default password is refused"
 
+    - name: Read the FixIt database and accounts, as admin from the control machine
+      ansible.builtin.command:
+        argv:
+          - cypher-shell
+          - -a
+          - "bolt://{{ansible_default_ipv4.address}}:{{neo4j_bolt_port}}"
+          - -u
+          - "{{neo4j_admin_user}}"
+          - -d
+          - system
+          - --format
+          - plain
+        stdin: |
+          SHOW DATABASES YIELD name, currentStatus WHERE name = '{{neo4j_fixit_db}}' RETURN name, currentStatus;
+          SHOW USERS YIELD user, roles WHERE user IN ['{{neo4j_fixit_setup_user}}', '{{neo4j_fixit_runtime_user}}'] RETURN user, roles;
+      environment:
+        NEO4J_PASSWORD: "{{vault_neo4j_admin_password}}"
+      register: neo4j_fixit_state
+      changed_when: false
+      delegate_to: localhost
+      become: false
+      run_once: true
+      no_log: true
+
+    - name: Check the FixIt database and the accounts' roles
+      ansible.builtin.assert:
+        that:
+          - ('"' ~ neo4j_fixit_db ~ '", "online"') in neo4j_fixit_state.stdout_lines
+          - neo4j_fixit_state.stdout_lines | select('match', '^"' ~ neo4j_fixit_setup_user ~ '"') | select('search', '"' ~ neo4j_fixit_owner_role ~ '"') | list | length == 1
+          - neo4j_fixit_state.stdout_lines | select('match', '^"' ~ neo4j_fixit_runtime_user ~ '"') | select('search', '"' ~ neo4j_fixit_rw_role ~ '"') | list | length == 1
+        fail_msg: "Neo4j: the FixIt database or accounts are not as expected ({{neo4j_fixit_state.stdout_lines | join(' | ')}})"
+        success_msg: "Neo4j: database {{neo4j_fixit_db}} is online, {{neo4j_fixit_setup_user}} has {{neo4j_fixit_owner_role}}, {{neo4j_fixit_runtime_user}} has {{neo4j_fixit_rw_role}}"
+      run_once: true
+
+    - name: Log in to the FixIt database as each FixIt account from the control machine
+      ansible.builtin.command:
+        argv:
+          - cypher-shell
+          - -a
+          - "bolt://{{ansible_default_ipv4.address}}:{{neo4j_bolt_port}}"
+          - -u
+          - "{{item.user}}"
+          - -d
+          - "{{neo4j_fixit_db}}"
+          - --format
+          - plain
+          - "RETURN 'ok' AS result"
+      environment:
+        NEO4J_PASSWORD: "{{item.password}}"
+      loop:
+        - { user: "{{neo4j_fixit_setup_user}}", password: "{{vault_neo4j_fixit_setup_password}}" }
+        - { user: "{{neo4j_fixit_runtime_user}}", password: "{{vault_neo4j_fixit_runtime_password}}" }
+      register: neo4j_fixit_logins
+      changed_when: false
+      failed_when: false
+      delegate_to: localhost
+      become: false
+      run_once: true
+      no_log: true
+
+    - name: Check the FixIt account logins
+      ansible.builtin.assert:
+        that:
+          - item.rc == 0
+          - "'\"ok\"' in item.stdout_lines"
+        fail_msg: "Neo4j: login as {{item.item.user}} to the {{neo4j_fixit_db}} database failed"
+        success_msg: "Neo4j: login as {{item.item.user}} to the {{neo4j_fixit_db}} database works"
+      loop: "{{neo4j_fixit_logins.results}}"
+      loop_control:
+        label: "{{item.item.user}}"
+      run_once: true
+
 - name: Validate Redis servers
   hosts: redis
   become: true

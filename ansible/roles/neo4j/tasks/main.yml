@@ -2,6 +2,7 @@
 - name: Load secrets for this environment
   ansible.builtin.include_vars:
     file: "{{playbook_dir}}/secrets/vault_{{lab_env}}.yml"
+  no_log: true
 
 # Install
 - name: Create the apt keyrings folder
@@ -136,4 +137,64 @@
     NEO4J_PASSWORD: "{{vault_neo4j_admin_password}}"
   no_log: true
   when: admin_check.rc != 0
-  
+
+# FixIt database, roles and accounts
+- name: Read the FixIt database and accounts
+  ansible.builtin.command:
+    argv:
+      - cypher-shell
+      - -a
+      - "bolt://localhost:{{neo4j_bolt_port}}"
+      - -u
+      - "{{neo4j_admin_user}}"
+      - -d
+      - system
+      - --format
+      - plain
+    stdin: |
+      SHOW DATABASES YIELD name, currentStatus WHERE name = '{{neo4j_fixit_db}}' RETURN name, currentStatus;
+      SHOW USERS YIELD user, roles WHERE user IN ['{{neo4j_fixit_setup_user}}', '{{neo4j_fixit_runtime_user}}'] RETURN user, roles;
+  environment:
+    NEO4J_PASSWORD: "{{vault_neo4j_admin_password}}"
+  register: neo4j_fixit_state
+  changed_when: false
+  check_mode: false
+  run_once: true
+  no_log: true
+
+- name: Work out whether the FixIt setup is complete
+  ansible.builtin.set_fact:
+    neo4j_fixit_ready: >-
+      {{('"' ~ neo4j_fixit_db ~ '", "online"') in neo4j_fixit_state.stdout_lines
+      and (neo4j_fixit_state.stdout_lines | select('match', '^"' ~ neo4j_fixit_setup_user ~ '"') | select('search', '"' ~ neo4j_fixit_owner_role ~ '"') | list | length == 1)
+      and (neo4j_fixit_state.stdout_lines | select('match', '^"' ~ neo4j_fixit_runtime_user ~ '"') | select('search', '"' ~ neo4j_fixit_rw_role ~ '"') | list | length == 1)}}
+  run_once: true
+
+- name: Create the FixIt database, roles and accounts
+  ansible.builtin.command:
+    argv:
+      - cypher-shell
+      - -a
+      - "bolt://localhost:{{neo4j_bolt_port}}"
+      - -u
+      - "{{neo4j_admin_user}}"
+      - -d
+      - system
+    stdin: |
+      CREATE DATABASE `{{neo4j_fixit_db}}` IF NOT EXISTS WAIT;
+      CREATE ROLE `{{neo4j_fixit_owner_role}}` IF NOT EXISTS;
+      GRANT ALL DATABASE PRIVILEGES ON DATABASE `{{neo4j_fixit_db}}` TO `{{neo4j_fixit_owner_role}}`;
+      GRANT ALL GRAPH PRIVILEGES ON GRAPH `{{neo4j_fixit_db}}` TO `{{neo4j_fixit_owner_role}}`;
+      CREATE ROLE `{{neo4j_fixit_rw_role}}` IF NOT EXISTS;
+      GRANT ACCESS ON DATABASE `{{neo4j_fixit_db}}` TO `{{neo4j_fixit_rw_role}}`;
+      GRANT MATCH {*} ON GRAPH `{{neo4j_fixit_db}}` TO `{{neo4j_fixit_rw_role}}`;
+      GRANT WRITE ON GRAPH `{{neo4j_fixit_db}}` TO `{{neo4j_fixit_rw_role}}`;
+      CREATE USER `{{neo4j_fixit_setup_user}}` IF NOT EXISTS SET PASSWORD '{{vault_neo4j_fixit_setup_password}}' CHANGE NOT REQUIRED;
+      GRANT ROLE `{{neo4j_fixit_owner_role}}` TO `{{neo4j_fixit_setup_user}}`;
+      CREATE USER `{{neo4j_fixit_runtime_user}}` IF NOT EXISTS SET PASSWORD '{{vault_neo4j_fixit_runtime_password}}' CHANGE NOT REQUIRED;
+      GRANT ROLE `{{neo4j_fixit_rw_role}}` TO `{{neo4j_fixit_runtime_user}}`;
+  environment:
+    NEO4J_PASSWORD: "{{vault_neo4j_admin_password}}"
+  run_once: true
+  no_log: true
+  when: not neo4j_fixit_ready

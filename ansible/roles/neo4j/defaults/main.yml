@@ -19,3 +19,10 @@ neo4j_pagecache_size: 512m
 
 # First admin user
 neo4j_admin_user: "{{lab_prefix}}_neo4j_admin"
+
+# FixIt database, roles and bootstrap accounts (passwords from the vault)
+neo4j_fixit_db: fixit
+neo4j_fixit_owner_role: fixit_owner
+neo4j_fixit_rw_role: fixit_rw
+neo4j_fixit_setup_user: fixit_setup
+neo4j_fixit_runtime_user: fixit_runtime
