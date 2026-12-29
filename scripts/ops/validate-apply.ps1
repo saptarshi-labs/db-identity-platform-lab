@@ -70,7 +70,10 @@ if ($stack -eq "network") {
     $myIp   = Invoke-RestMethod https://api.ipify.org
     $ruleIp = az network nsg list -g $rg --query "[].securityRules[?name=='admin-access'].sourceAddressPrefix[]" -o tsv
     if ($ruleIp -eq "$myIp/32") { Write-Host "  PASS  $ruleIp" -ForegroundColor Green; $pass++ }
-    else { Write-Host "  FAIL  rule allows $ruleIp, your IP is $myIp" -ForegroundColor Red; $fail++ }
+    else {
+        Write-Host "  FAIL  rule allows $ruleIp, your IP is $myIp" -ForegroundColor Red; $fail++
+        Write-Host "        To fix: powershell -ExecutionPolicy Bypass -File .\scripts\ops\lab-vm.ps1, then choose 2 (Source IP update)" -ForegroundColor Yellow
+    }
 
     Write-Host ""
     Write-Host "Check 5: subnet settings"
