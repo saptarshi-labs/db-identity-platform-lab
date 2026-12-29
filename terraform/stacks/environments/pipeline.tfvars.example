@@ -27,7 +27,7 @@ auto_shutdown = {
   timezone = "India Standard Time"
 }
 
-# The VM: main region, zone 1, mgmt subnet, with a public IP
+# The VM: main region, zone 1, mgmt subnet, with a public IP, control role
 vms = {
   pipeline = {
     region     = "ci"
@@ -36,6 +36,10 @@ vms = {
     size       = "Standard_B2ls_v2"
     private_ip = "10.20.1.10"
     public_ip  = true
+    role       = "control"
     data_disks = {}
   }
 }
+
+# No Windows VMs
+windows_vms = {}

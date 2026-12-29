@@ -5,7 +5,7 @@ variable "name" {
 
 variable "resource_group_name" {
   type        = string
-  description = "Resource Groupp name"
+  description = "Resource group name"
 }
 
 variable "location" {
@@ -46,12 +46,17 @@ variable "accelerated_networking" {
 
 variable "admin_username" {
   type        = string
-  description = "Linux root login user"
+  description = "Linux admin login user"
 }
 
-variable "ssh_public_key" {
+variable "ssh_public_keys" {
+  type        = list(string)
+  description = "SSH public keys allowed to log in as the admin user"
+}
+
+variable "baseline_script" {
   type        = string
-  description = "SSH public key"
+  description = "First-boot script (ubuntu-baseline.sh with its role), run once by cloud-init"
 }
 
 variable "image" {

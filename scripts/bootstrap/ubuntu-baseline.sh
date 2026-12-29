@@ -50,6 +50,12 @@ if [ "$ROLE" = "control" ]; then
 
     echo "Installing Azure CLI..."
     curl -sL https://aka.ms/InstallAzureCLIDeb | bash
+
+    echo "Creating the Ansible SSH key..."
+    ADMIN_HOME=$(getent passwd "$ADMIN_USER" | cut -d: -f6)
+    if [ ! -f "$ADMIN_HOME/.ssh/ansible_lab" ]; then
+        sudo -u "$ADMIN_USER" ssh-keygen -t ed25519 -N "" -C "ansible@$(hostname)" -f "$ADMIN_HOME/.ssh/ansible_lab"
+    fi
 fi
 
 echo "Baseline done for role: $ROLE"

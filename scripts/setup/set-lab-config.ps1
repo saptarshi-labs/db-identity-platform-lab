@@ -1,9 +1,11 @@
-# Purpose: Setup the network.tfvars and pipeline.tfvars.
+# Purpose: Setup the network.tfvars, pipeline.tfvars and identity.tfvars.
 
 param([string]$Part = "all")
 
-$netFile  = "$PSScriptRoot\..\..\terraform\stacks\network\network.tfvars"
-$pipeFile = "$PSScriptRoot\..\..\terraform\stacks\environments\pipeline.tfvars"
+$netFile      = "$PSScriptRoot\..\..\terraform\stacks\network\network.tfvars"
+$pipeFile     = "$PSScriptRoot\..\..\terraform\stacks\environments\pipeline.tfvars"
+$identityFile = "$PSScriptRoot\..\..\terraform\stacks\environments\identity.tfvars"
+$common       = "$PSScriptRoot\..\..\terraform\common.tfvars"
 
 # Network settings
 if ($Part -eq "network" -or $Part -eq "all") {
@@ -131,10 +133,100 @@ vms = {
     size       = "$size"
     private_ip = "$ip"
     public_ip  = true
+    role       = "control"
     data_disks = {}
   }
 }
+
+windows_vms = {}
 "@ | Set-Content -Path $pipeFile
         Write-Host "Saved pipeline.tfvars"
+    }
+}
+
+# Identity settings (domain controller)
+if ($Part -eq "identity" -or $Part -eq "all") {
+    $write = "new"
+    if (Test-Path $identityFile) {
+        $write = Read-Host "identity.tfvars already exists. Press Enter to keep it, or type new to change it"
+    }
+
+    if ($write -eq "new") {
+        $prefix = (Select-String -Path $common -Pattern '^\s*name_prefix\s*=\s*"(.+)"').Matches[0].Groups[1].Value
+        $keyDefault = (Join-Path $HOME ".ssh\$($prefix)_ansible_lab.pub") -replace '\\', '/'
+
+        Write-Host "`nIdentity settings (domain controller)"
+        $user = Read-Host "Login user name, not admin or root [labadmin]"
+        if (-not $user) { $user = "labadmin" }
+        $keyPath = Read-Host "Ansible public key on this laptop [$keyDefault]"
+        if (-not $keyPath) { $keyPath = $keyDefault }
+        $keyPath = $keyPath -replace '\\', '/'
+        $region = Read-Host "Region short code [ci]"
+        if (-not $region) { $region = "ci" }
+        $zone = Read-Host "Zone [1]"
+        if (-not $zone) { $zone = "1" }
+        $size = Read-Host "VM size [Standard_B2s_v2]"
+        if (-not $size) { $size = "Standard_B2s_v2" }
+        $ip = Read-Host "Private IP in the identity subnet [10.20.3.10]"
+        if (-not $ip) { $ip = "10.20.3.10" }
+        $time = Read-Host "Daily shutdown time, HHMM [0100]"
+        if (-not $time) { $time = "0100" }
+        $tz = Read-Host "Time zone [India Standard Time]"
+        if (-not $tz) { $tz = "India Standard Time" }
+
+        if (-not (Test-Path $keyPath)) {
+            Write-Host "Note: $keyPath does not exist yet. Build the Pipeline VM first; lab-deploy.ps1 copies the key there." -ForegroundColor Yellow
+        }
+
+        @"
+admin_username = "$user"
+
+ansible_public_key_path = "$keyPath"
+
+image = {
+  publisher = "Canonical"
+  offer     = "0001-com-ubuntu-server-jammy"
+  sku       = "22_04-lts-gen2"
+  version   = "latest"
+}
+
+os_disk = {
+  size_gb              = 30
+  storage_account_type = "StandardSSD_LRS"
+}
+
+data_disk_type = "StandardSSD_LRS"
+
+auto_shutdown = {
+  enabled  = true
+  time     = "$time"
+  timezone = "$tz"
+}
+
+vms = {}
+
+windows_vms = {
+  dc = {
+    region     = "$region"
+    subnet     = "identity"
+    zone       = "$zone"
+    size       = "$size"
+    private_ip = "$ip"
+    public_ip  = false
+    image = {
+      publisher = "MicrosoftWindowsServer"
+      offer     = "WindowsServer"
+      sku       = "2025-datacenter-smalldisk-g2"
+      version   = "latest"
+    }
+    os_disk = {
+      size_gb              = 64
+      storage_account_type = "StandardSSD_LRS"
+    }
+    data_disks = {}
+  }
+}
+"@ | Set-Content -Path $identityFile
+        Write-Host "Saved identity.tfvars"
     }
 }

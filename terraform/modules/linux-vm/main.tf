@@ -1,4 +1,4 @@
-# Public IP: only when enabled
+# Public IP
 resource "azurerm_public_ip" "this" {
   count               = var.public_ip_enabled ? 1 : 0
   name                = "${var.name}-pip"
@@ -39,11 +39,15 @@ resource "azurerm_linux_virtual_machine" "this" {
   network_interface_ids           = [azurerm_network_interface.this.id]
   secure_boot_enabled             = var.trusted_launch_enabled
   vtpm_enabled                    = var.trusted_launch_enabled
+  custom_data                     = base64encode(var.baseline_script)
   tags                            = var.tags
 
-  admin_ssh_key {
-    username   = var.admin_username
-    public_key = var.ssh_public_key
+  dynamic "admin_ssh_key" {
+    for_each = var.ssh_public_keys
+    content {
+      username   = var.admin_username
+      public_key = admin_ssh_key.value
+    }
   }
 
   os_disk {
@@ -85,7 +89,7 @@ resource "azurerm_virtual_machine_data_disk_attachment" "data" {
   caching            = each.value.caching
 }
 
-# Daily automatic shutdown: only when enabled
+# Daily automatic shutdown
 resource "azurerm_dev_test_global_vm_shutdown_schedule" "this" {
   count                 = var.auto_shutdown.enabled ? 1 : 0
   virtual_machine_id    = azurerm_linux_virtual_machine.this.id
