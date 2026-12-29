@@ -6,12 +6,23 @@ This document describes the target layout of the lab: environments, network, ser
 
 The lab starts from a common situation: databases with local accounts only, created inside each database and rarely reviewed, while everything else (people, servers, applications) is already managed in Active Directory.
 
-The objective is to move the database layer to central identity (AD, using LDAP and Kerberos) and central secrets (HashiCorp Vault), following the steps a platform team would use:
+The objective is to move the database layer to central identity (AD, using LDAP and Kerberos) and central secrets (HashiCorp Vault), following the steps a platform team would use.
 
-1. **Starting state:** the platform and application run, AD exists, and every database login is local.
-2. **Cycle 1:** discovery, gap analysis and remediation of the database logins.
-3. **Drift:** new local accounts are added on purpose.
-4. **Cycle 2:** the same discovery, gap analysis and remediation find and fix them again.
+**Phases.** The work runs in three phases, named after how the databases check logins:
+
+| Phase | Database logins | Everything else |
+|---|---|---|
+| 1. Local | Local accounts with passwords, inside each database | Linux logins, FixIt logins and service accounts are already in AD. People type their AD password |
+| 2. LDAP | MongoDB, PostgreSQL and Neo4j check passwords against AD over LDAPS | Unchanged |
+| 3. Kerberos | The databases accept Kerberos tickets | Single sign-on everywhere: a user gets a ticket once, then SSH and the databases need no password |
+
+**Discovery cycles.** The phases are driven by two rounds of discovery and gap analysis:
+
+1. **Cycle 1,** at the end of Phase 1: finds every local database login and compares it with the target. Phases 2 and 3 are the remediation.
+2. **Drift,** after Phase 3: new local accounts are added on purpose.
+3. **Cycle 2:** the same discovery and gap analysis find them, and they are fixed again.
+
+The repository is tagged at the end of each phase (`phase-1`, `phase-2`, `phase-3`), so each phase can be compared with the one before.
 
 ## 2. Environments
 
@@ -55,13 +66,13 @@ Each subnet has its own network security group. Database ports are open only fro
 
 | Server | Environment | Size | Placement | Baseline | Set up by Ansible roles |
 |---|---|---|---|---|---|
-| Pipeline VM | Pipeline | B2ls_v2 | Central India | `ubuntu-baseline.sh` (control) | `db_clients`, `ad_client` |
-| Dev server | Dev | B2s_v2 | Central India | `ubuntu-baseline.sh` (base) | `common`, `ad_client`, all four database roles, application |
+| Pipeline VM | Pipeline | B2ls_v2 | Central India | `ubuntu-baseline.sh` (control) | `db_clients`, `ad_client`, `ad_join` |
+| Dev server | Dev | B2s_v2 | Central India | `ubuntu-baseline.sh` (base) | `common`, `ad_client`, `ad_join`, all four database roles, application |
 | Domain controller | UAT | B2s_v2 | Central India, static private IP | `windows-baseline.ps1` | `ad` |
 | Vault | UAT | B2ls_v2 | Central India | `ubuntu-baseline.sh` (base) | Vault role (later stage) |
-| Application server | UAT | D2s_v5 | Central India | `ubuntu-baseline.sh` (base) | `ad_client`, application |
+| Application server | UAT | D2s_v5 | Central India | `ubuntu-baseline.sh` (base) | `ad_client`, `ad_join`, application |
 | Monitoring | UAT | B2s_v2 | Central India | `ubuntu-baseline.sh` (base) | Prometheus and Grafana (later stage) |
-| Database nodes | UAT and DR | D2s_v5 | See section 5 | `ubuntu-baseline.sh` (base) | `common`, `ad_client`, one database role each |
+| Database nodes | UAT and DR | D2s_v5 | See section 5 | `ubuntu-baseline.sh` (base) | `common`, `ad_client`, `ad_join`, one database role each |
 
 - Every Linux VM runs Ubuntu 22.04 LTS, with a data disk and a log disk, and stops every night.
 - The domain controller uses a supported Windows Server image (the 2022 small-disk image used for testing is blocked after February 2027).
@@ -136,7 +147,8 @@ In AD, all vendors share one group, `dipl-fixit-vendors`, which gives the Vendor
 - Database drivers: Django's own layer for PostgreSQL, `pymongo` for MongoDB, the `neo4j` driver, and `redis-py`.
 - Packaged as a **Docker image**, built on the Pipeline VM and deployed by Ansible: on the Dev server in Dev, and on the application server in UAT.
 - Users log in with their **AD account** (LDAPS to the domain controller). AD groups decide the role in the app.
-- The application uses **two local accounts in each database** (section 8.2): a runtime account for everyday work, and a provisioning account used only by the set-up and onboarding screens. The everyday account never holds admin rights.
+- The application uses **local accounts in each database** (section 8.2): a runtime account for everyday work and, where the database allows it, a set-up account used only by the set-up and onboarding screens. The everyday account never holds admin rights.
+- Every Redis key and message channel FixIt uses starts with `fixit:` (sessions, cache and the task queue), because its Redis account is limited to that prefix.
 
 ## 7. Identity in the starting state
 
@@ -145,13 +157,16 @@ In AD, all vendors share one group, `dipl-fixit-vendors`, which gives the Vendor
 | IT staff (Linux admins, DBAs, developers) and service accounts | Ansible, from IT's own list (section 8.1) | AD |
 | Groups (who can do what) | Ansible (section 8.1) | AD |
 | Society people: facility managers, vendors, helpdesk admins, residents | The application's upload screen (section 8.3) | AD |
-| Linux logins on every server | Ansible, through SSSD. Local `labadmin` stays as a fallback | AD |
+| Linux logins on every server | Ansible (`ad_join`), through SSSD. Who may log in depends on the server type (section 8.1) | AD |
 | `sudo` rights | Ansible | AD group `dipl-linux-admins` |
+| SSH | Ansible. Password SSH only for the AD groups allowed on each server | AD. Local `labadmin` stays as a fallback, key-only |
 | Logins to FixIt | The application | AD, over LDAPS |
 | **Database admin and application accounts** | **Ansible (section 8.2)** | **Local to each database** |
 | **Society database accounts** | **The application, at onboarding (section 8.4)** | **Local to each database** |
 
 The lab domain is `dipl.internal` (Kerberos realm `DIPL.INTERNAL`), with an internal certificate authority that issues the domain controller's LDAPS certificate. Every Linux server trusts that CA.
+
+AD users log in to Linux with their short name (`ops.arthur`), get a home folder at first login, and type their AD password. Behind the scenes SSSD checks that password with the domain controller, the standard way for Linux servers joined to AD. Single sign-on with Kerberos tickets comes in Phase 3.
 
 ## 8. Accounts and master data
 
@@ -179,8 +194,8 @@ Job prefixes: `ops` (operations), `dba` (database team), `dev` (developer), `fm`
 | Group | Purpose |
 |---|---|
 | `dipl-linux-admins` | Log in to every Linux server, with `sudo` |
-| `dipl-dbas` | Log in to database servers and the Pipeline VM |
-| `dipl-developers` | Log in to the Dev server |
+| `dipl-dbas` | Log in to database servers and the Pipeline VM, without `sudo` |
+| `dipl-developers` | Log in to the Dev server, without `sudo` |
 | `dipl-fixit-residents` | FixIt role: Resident |
 | `dipl-fixit-facility` | FixIt role: Facility manager |
 | `dipl-fixit-vendors` | FixIt role: Vendor |
@@ -207,13 +222,21 @@ The test users `lab.user1` and `lab.user2` from the AD role's first version are 
 
 ### 8.2 Created by Ansible in the databases
 
-The admin accounts already exist from the database roles. The two application accounts are added to each database role.
+Each database role creates its admin account and FixIt's bootstrap accounts. Every password comes from the Ansible vault, and each database has its own passwords. FixIt's database is called `fixit` in every database.
 
-| Account | MongoDB | PostgreSQL | Neo4j | Redis |
-|---|---|---|---|---|
-| `dipl_<db>_admin` | Admin (`root`) | Superuser | `admin` | All commands |
-| `fixit_runtime` | Runtime: read and write on the FixIt databases | Runtime: owns the FixIt data | Runtime: read and write | Read and write on `fixit:*` keys |
-| `fixit_setup` | Creates the FixIt databases, roles and users | `CREATEDB`, `CREATEROLE` | Manages users and roles | (none) |
+| Database | `dipl_<db>_admin` | `fixit_setup` | `fixit_runtime` |
+|---|---|---|---|
+| PostgreSQL | Superuser | `CREATEDB` and `CREATEROLE`, not superuser. In PostgreSQL 16 it can only manage roles it created itself | Login only. Gets `fixit_rw` from `fixit_setup` at onboarding |
+| MongoDB | `root` | `dbOwner` on the `fixit` database only | No roles. Gets `fixit_rw` from `fixit_setup` at onboarding |
+| Neo4j | `admin` | Role `fixit_owner`: all rights on the `fixit` database only | Role `fixit_rw`: read and write data in `fixit`, no schema changes |
+| Redis | All commands | Not created | Keys and channels starting with `fixit:` only. No admin commands and no commands that affect the whole server |
+
+**Why Neo4j and Redis differ.** In both, the right to create users or give out roles applies to the whole server and cannot be limited to FixIt's own roles. An account with that right could give itself admin. So in these two databases the platform does that part:
+
+- **Neo4j:** Ansible creates the `fixit` database and the roles `fixit_owner` and `fixit_rw`, and gives them to the two accounts.
+- **Redis:** there is no `fixit_setup`. Ansible creates `fixit_runtime` directly, with its limits.
+
+This difference is itself a finding for the gap analysis.
 
 ### 8.3 Uploaded through the application
 
@@ -240,22 +263,24 @@ Example files for both are kept with the application code.
 
 ### 8.4 Created by the application at onboarding
 
-At onboarding, the application uses `fixit_setup` to create the society's database roles and accounts, then hands them over to the society:
+At onboarding, the application uses `fixit_setup` to create the society's database roles and accounts, gives `fixit_rw` to `fixit_runtime`, then hands them over to the society:
 
 | Database | Roles | Accounts |
 |---|---|---|
-| MongoDB | `fixit_rw`, `fixit_read` | `fixit_report` (member of `fixit_read`) |
 | PostgreSQL | `fixit_rw`, `fixit_read`, with default privileges for future tables | `fixit_report` (member of `fixit_read`) |
-| Neo4j | `fixit_rw`, `fixit_read` | `fixit_report` (member of `fixit_read`) |
+| MongoDB | `fixit_rw`, `fixit_read` | `fixit_report` (member of `fixit_read`) |
+| Neo4j | None: roles are created by Ansible (section 8.2) | None |
+| Redis | None | None |
 
 Privileges are given to roles, and accounts are members of roles, so access is managed by membership rather than by granting to each account.
 
-## 9. Later stages
+## 9. Phases and later stages
 
 | Stage | Summary |
 |---|---|
-| Cycle 1 | Discovery of every database login, gap analysis against the target, then LDAP and Kerberos logins for MongoDB, PostgreSQL and Neo4j, Vault-issued credentials for the application and Redis, and removal of the findings |
-| Drift and cycle 2 | New local accounts added on purpose, then discovery, gap analysis and remediation again |
+| Phase 1 | Starting state (this document), then discovery cycle 1 and its gap analysis |
+| Phase 2 | LDAP logins for MongoDB, PostgreSQL and Neo4j. Redis stays on local accounts, because open-source Redis has no LDAP |
+| Phase 3 | Kerberos for the databases that support it, and single sign-on for Linux logins. Then drift and discovery cycle 2 |
 | Upgrades | MongoDB 7.0 to 8.0, PostgreSQL and Neo4j to newer versions, each checked against the external logins. Neo4j is upgraded after LDAP and before Kerberos |
 | Observability | Prometheus and Grafana for every server and database |
 | DR and restore drills | Failover to South India, and restores from backup |
@@ -274,3 +299,7 @@ Privileges are given to roles, and accounts are members of roles, so access is m
 | Residents' first login: forced password change after the shared initial password | Before building FixIt |
 | Ticket priority and time limits, with escalation to the facility manager | Before building FixIt |
 | Starting categories: built into FixIt, or loaded from a sample file | Before building FixIt |
+| When Vault takes over the passwords of accounts that stay local (Redis, FixIt's own accounts) | Before Phase 2 |
+| Neo4j Enterprise licence: the evaluation licence runs for 30 days, so the lab needs another arrangement, or Neo4j Community with no LDAP or Kerberos (recorded as a finding) | Before UAT |
+| Ansible tasks that manage Neo4j users and roles use `bolt://localhost`; a Neo4j cluster needs the cluster-aware address (`neo4j://`) | Before UAT |
+| AD role script tasks always show as "would change" in a dry run; make them dry-run aware | Before UAT |
