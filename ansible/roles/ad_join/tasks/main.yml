@@ -1,0 +1,111 @@
+# Secrets
+- name: Load secrets
+  ansible.builtin.include_vars:
+    file: "{{playbook_dir}}/secrets/vault_{{lab_env}}.yml"
+  no_log: true
+
+# Install
+- name: Install domain join packages
+  ansible.builtin.apt:
+    name:
+      - realmd
+      - sssd
+      - sssd-tools
+      - libnss-sss
+      - libpam-sss
+      - adcli
+      - samba-common-bin
+    state: present
+    update_cache: true
+    lock_timeout: 600
+
+# Join
+- name: Check domain membership
+  ansible.builtin.command: realm list --name-only
+  register: ad_join_realms
+  changed_when: false
+  check_mode: false
+
+- name: Join the domain
+  ansible.builtin.command: realm join --user={{ad_join_admin_user}} {{ad_join_domain_name}}
+  args:
+    stdin: "{{vault_ad_admin_password}}"
+  register: ad_join_result
+  when: ad_join_domain_name not in ad_join_realms.stdout_lines
+  no_log: true
+
+# Login rules
+- name: Work out the AD groups allowed on this server
+  ansible.builtin.set_fact:
+    ad_join_allowed: "{{ad_join_login_rules | dict2items | selectattr('key', 'in', group_names) | map(attribute='value') | flatten | unique | sort}}"
+
+- name: Configure SSSD
+  community.general.ini_file:
+    path: /etc/sssd/sssd.conf
+    section: "domain/{{ad_join_domain_name}}"
+    option: "{{item.option}}"
+    value: "{{item.value}}"
+    mode: "0600"
+  loop:
+    - { option: use_fully_qualified_names, value: "False" }
+    - { option: fallback_homedir, value: "{{ad_join_home_dir}}" }
+    - { option: access_provider, value: simple }
+    - { option: simple_allow_groups, value: "{{ad_join_allowed | join(', ')}}" }
+  loop_control:
+    label: "{{item.option}}"
+  register: ad_join_sssd
+
+- name: Restart SSSD
+  ansible.builtin.service:
+    name: sssd
+    state: restarted
+    enabled: true
+  when: ad_join_result is changed or ad_join_sssd is changed
+  ignore_errors: "{{ansible_check_mode}}"
+
+- name: Clear the SSSD cache
+  ansible.builtin.command: sss_cache -E
+  when: ad_join_result is changed or ad_join_sssd is changed
+  ignore_errors: "{{ansible_check_mode}}"
+
+# Home folders
+- name: Check home folder creation at login
+  ansible.builtin.command: grep -q pam_mkhomedir /etc/pam.d/common-session
+  register: ad_join_mkhomedir
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Create home folders at first login
+  ansible.builtin.command: pam-auth-update --enable mkhomedir
+  when: ad_join_mkhomedir.rc != 0
+
+# Sudo
+- name: Give sudo to AD admin groups
+  ansible.builtin.copy:
+    dest: /etc/sudoers.d/ad-admins
+    content: |
+      {% for group in ad_join_sudo_groups %}
+      %{{group}} ALL=(ALL:ALL) ALL
+      {% endfor %}
+    owner: root
+    group: root
+    mode: "0440"
+    validate: visudo -cf %s
+
+# SSH
+- name: Allow password SSH for the AD groups allowed on this server
+  ansible.builtin.blockinfile:
+    path: /etc/ssh/sshd_config
+    marker: "# {mark} AD groups, managed by Ansible"
+    block: |
+      Match Group {{ad_join_allowed | join(',')}}
+          PasswordAuthentication yes
+    validate: sshd -t -f %s
+  register: ad_join_sshd
+
+- name: Restart SSH
+  ansible.builtin.service:
+    name: ssh
+    state: restarted
+  when: ad_join_sshd is changed

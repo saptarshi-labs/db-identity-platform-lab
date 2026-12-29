@@ -25,6 +25,7 @@
   tags: common
   roles:
     - ad_client
+    - ad_join
 
 - name: MongoDB servers
   hosts: mongodb

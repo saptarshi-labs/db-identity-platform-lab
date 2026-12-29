@@ -284,6 +284,161 @@
         success_msg: "Domain: LDAPS lookup of {{ad_check_account}} by name works, with a Kerberos login"
       when: dc_fqdn is defined
 
+- name: Validate AD logins on Linux servers
+  hosts: control:databases
+  become: true
+  tags: common
+  tasks:
+    - name: Load the expected values
+      ansible.builtin.include_vars:
+        file: "{{item}}"
+      loop:
+        - roles/ad_join/defaults/main.yml
+        - roles/ad_accounts/defaults/main.yml
+
+    - name: Read the staff list on the control machine
+      community.general.read_csv:
+        path: "{{ad_accounts_staff_csv}}"
+      register: staff_csv
+      delegate_to: localhost
+      become: false
+      run_once: true
+
+    - name: Work out the people and the groups allowed on this server
+      ansible.builtin.set_fact:
+        people: "{{staff_csv.list | selectattr('type', 'equalto', 'person') | list}}"
+        allowed_groups: "{{ad_join_login_rules | dict2items | selectattr('key', 'in', group_names) | map(attribute='value') | flatten | unique}}"
+
+    - name: Read domain membership
+      ansible.builtin.command: realm list --name-only
+      register: realms
+      changed_when: false
+      failed_when: false
+
+    - name: Check the server is joined
+      ansible.builtin.assert:
+        that: ad_join_domain_name in realms.stdout_lines
+        fail_msg: "AD join: this server is not joined to {{ad_join_domain_name}}"
+        success_msg: "AD join: this server is joined to {{ad_join_domain_name}}"
+
+    - name: Look up each person by short name
+      ansible.builtin.command:
+        argv:
+          - id
+          - -nG
+          - "{{item.account}}"
+      loop: "{{people}}"
+      loop_control:
+        label: "{{item.account}}"
+      register: id_checks
+      changed_when: false
+      failed_when: false
+
+    - name: Check each person and their groups
+      ansible.builtin.assert:
+        that:
+          - item.rc == 0
+          - item.item.groups.split(';') | select | difference(item.stdout.split()) | length == 0
+        fail_msg: "AD join: {{item.item.account}} is not found, or is missing groups ({{item.stdout | default('')}})"
+        success_msg: "AD join: {{item.item.account}} found by short name, in {{item.item.groups}}"
+      loop: "{{id_checks.results}}"
+      loop_control:
+        label: "{{item.item.account}}"
+
+    - name: Check login access for each person
+      ansible.builtin.command:
+        argv:
+          - sssctl
+          - user-checks
+          - -a
+          - acct
+          - -s
+          - sshd
+          - "{{item.account}}"
+      loop: "{{people}}"
+      loop_control:
+        label: "{{item.account}}"
+      register: access_checks
+      changed_when: false
+      failed_when: false
+
+    - name: Check each person is allowed or refused as the rules say
+      ansible.builtin.assert:
+        that: "('pam_acct_mgmt: Success' in (item.stdout + item.stderr)) == expected"
+        fail_msg: "AD join: {{item.item.account}} should be {{'allowed' if expected else 'refused'}} on this server"
+        success_msg: "AD join: {{item.item.account}} is {{'allowed' if expected else 'refused'}} to log in, as expected"
+      vars:
+        expected: "{{item.item.groups.split(';') | select | intersect(allowed_groups) | length > 0}}"
+      loop: "{{access_checks.results}}"
+      loop_control:
+        label: "{{item.item.account}}"
+
+    - name: Read sudo rights for each person
+      ansible.builtin.command:
+        argv:
+          - sudo
+          - -l
+          - -U
+          - "{{item.account}}"
+      loop: "{{people}}"
+      loop_control:
+        label: "{{item.account}}"
+      register: sudo_checks
+      changed_when: false
+      failed_when: false
+
+    - name: Check only admin groups have sudo
+      ansible.builtin.assert:
+        that: "('(ALL : ALL) ALL' in item.stdout) == expected"
+        fail_msg: "AD join: {{item.item.account}} should {{'have' if expected else 'not have'}} sudo"
+        success_msg: "AD join: {{item.item.account}} {{'has' if expected else 'has no'}} sudo, as expected"
+      vars:
+        expected: "{{item.item.groups.split(';') | select | intersect(ad_join_sudo_groups) | length > 0}}"
+      loop: "{{sudo_checks.results}}"
+      loop_control:
+        label: "{{item.item.account}}"
+
+    - name: Read the SSH settings for each person
+      ansible.builtin.command:
+        argv:
+          - sshd
+          - -T
+          - -C
+          - "user={{item.account}},host=localhost,addr=127.0.0.1"
+      loop: "{{people}}"
+      loop_control:
+        label: "{{item.account}}"
+      register: ssh_checks
+      changed_when: false
+      failed_when: false
+
+    - name: Check password SSH only for people allowed on this server
+      ansible.builtin.assert:
+        that: "('passwordauthentication yes' in item.stdout_lines) == expected"
+        fail_msg: "AD join: password SSH for {{item.item.account}} should be {{'on' if expected else 'off'}}"
+        success_msg: "AD join: password SSH for {{item.item.account}} is {{'on' if expected else 'off'}}, as expected"
+      vars:
+        expected: "{{item.item.groups.split(';') | select | intersect(allowed_groups) | length > 0}}"
+      loop: "{{ssh_checks.results}}"
+      loop_control:
+        label: "{{item.item.account}}"
+
+    - name: Read the SSH settings for the local admin
+      ansible.builtin.command:
+        argv:
+          - sshd
+          - -T
+          - -C
+          - "user={{ad_join_local_admin}},host=localhost,addr=127.0.0.1"
+      register: ssh_local_admin
+      changed_when: false
+
+    - name: Check the local admin stays key-only
+      ansible.builtin.assert:
+        that: "'passwordauthentication no' in ssh_local_admin.stdout_lines"
+        fail_msg: "AD join: password SSH is on for {{ad_join_local_admin}}"
+        success_msg: "AD join: {{ad_join_local_admin}} stays key-only for SSH"
+
 - name: Validate MongoDB servers
   hosts: mongodb
   become: true

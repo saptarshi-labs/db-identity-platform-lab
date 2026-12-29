@@ -1,0 +1,28 @@
+# Domain
+ad_join_domain_name: "{{lab_prefix}}.internal"
+ad_join_realm: "{{ad_join_domain_name | upper}}"
+
+# Account used only during the join (password from the vault)
+ad_join_admin_user: labadmin
+
+# AD groups allowed to log in, by inventory group
+ad_join_login_rules:
+  control:
+    - dipl-linux-admins
+    - dipl-dbas
+  databases:
+    - dipl-linux-admins
+    - dipl-dbas
+  dev:
+    - dipl-linux-admins
+    - dipl-developers
+
+# AD groups with sudo
+ad_join_sudo_groups:
+  - dipl-linux-admins
+  
+# Home folders
+ad_join_home_dir: /home/%u
+
+# Local admin, stays key-only for SSH
+ad_join_local_admin: labadmin
