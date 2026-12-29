@@ -2,6 +2,7 @@
 - name: Load secrets for this environment
   ansible.builtin.include_vars:
     file: "{{playbook_dir}}/secrets/vault_{{lab_env}}.yml"
+  no_log: true
 
 # Install
 - name: Create the apt keyrings folder
@@ -172,4 +173,38 @@
   delay: 5
   no_log: true
   when: admin_check.rc != 0
-  
+
+# FixIt bootstrap accounts
+- name: Create the FixIt setup account
+  community.mongodb.mongodb_user:
+    login_host: localhost
+    login_port: "{{mongodb_port}}"
+    login_user: "{{mongodb_admin_user}}"
+    login_password: "{{vault_mongodb_admin_password}}"
+    login_database: admin
+    replica_set: "{{mongodb_replset_name}}"
+    database: admin
+    name: "{{mongodb_fixit_setup_user}}"
+    password: "{{vault_mongodb_fixit_setup_password}}"
+    roles:
+      - db: "{{mongodb_fixit_db}}"
+        role: dbOwner
+    update_password: on_create
+  run_once: true
+  no_log: true
+
+- name: Create the FixIt runtime account
+  community.mongodb.mongodb_user:
+    login_host: localhost
+    login_port: "{{mongodb_port}}"
+    login_user: "{{mongodb_admin_user}}"
+    login_password: "{{vault_mongodb_admin_password}}"
+    login_database: admin
+    replica_set: "{{mongodb_replset_name}}"
+    database: admin
+    name: "{{mongodb_fixit_runtime_user}}"
+    password: "{{vault_mongodb_fixit_runtime_password}}"
+    roles: []
+    update_password: on_create
+  run_once: true
+  no_log: true

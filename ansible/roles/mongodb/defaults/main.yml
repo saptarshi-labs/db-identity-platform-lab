@@ -34,3 +34,8 @@ mongodb_replset_name: "{{lab_prefix}}-{{lab_env}}-rs"
 
 # First admin user
 mongodb_admin_user: "{{lab_prefix}}_mongo_admin"
+
+# FixIt database and bootstrap accounts (passwords from the vault)
+mongodb_fixit_db: fixit
+mongodb_fixit_setup_user: fixit_setup
+mongodb_fixit_runtime_user: fixit_runtime

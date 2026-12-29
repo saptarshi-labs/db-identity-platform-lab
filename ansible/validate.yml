@@ -541,6 +541,68 @@
         success_msg: "MongoDB: admin login works and access without a password is refused"
       run_once: true
 
+    - name: Read the FixIt accounts' roles, as admin from the control machine
+      ansible.builtin.command:
+        argv:
+          - mongosh
+          - --quiet
+          - "mongodb://{{ansible_default_ipv4.address}}:{{mongodb_port}}/admin?directConnection=true"
+          - --eval
+          - >-
+            db.getSiblingDB('admin').auth('{{mongodb_admin_user}}', process.env.MONGO_ADMIN_PASSWORD);
+            const u = db.getSiblingDB('admin').runCommand({usersInfo: ['{{mongodb_fixit_setup_user}}', '{{mongodb_fixit_runtime_user}}']}).users;
+            print(JSON.stringify(Object.fromEntries(u.map(x => [x.user, x.roles.map(r => r.role + '@' + r.db)]))))
+      environment:
+        MONGO_ADMIN_PASSWORD: "{{vault_mongodb_admin_password}}"
+      register: mongo_fixit_roles
+      changed_when: false
+      delegate_to: localhost
+      become: false
+      run_once: true
+      no_log: true
+
+    - name: Check the FixIt accounts' roles
+      ansible.builtin.assert:
+        that:
+          - (mongo_fixit_roles.stdout | from_json)[mongodb_fixit_setup_user] | default(['missing']) == ['dbOwner@' + mongodb_fixit_db]
+          - (mongo_fixit_roles.stdout | from_json)[mongodb_fixit_runtime_user] | default(['missing']) == []
+        fail_msg: "MongoDB: FixIt accounts' roles are not as expected ({{mongo_fixit_roles.stdout}})"
+        success_msg: "MongoDB: {{mongodb_fixit_setup_user}} owns only the {{mongodb_fixit_db}} database, {{mongodb_fixit_runtime_user}} has no roles yet"
+      run_once: true
+
+    - name: Log in as each FixIt account from the control machine
+      ansible.builtin.command:
+        argv:
+          - mongosh
+          - --quiet
+          - "mongodb://{{ansible_default_ipv4.address}}:{{mongodb_port}}/admin?directConnection=true"
+          - --eval
+          - >-
+            db.getSiblingDB('admin').auth('{{item.user}}', process.env.MONGO_PASSWORD);
+            print(db.runCommand({connectionStatus: 1}).authInfo.authenticatedUsers.map(x => x.user).join(','))
+      environment:
+        MONGO_PASSWORD: "{{item.password}}"
+      loop:
+        - { user: "{{mongodb_fixit_setup_user}}", password: "{{vault_mongodb_fixit_setup_password}}" }
+        - { user: "{{mongodb_fixit_runtime_user}}", password: "{{vault_mongodb_fixit_runtime_password}}" }
+      register: mongo_fixit_logins
+      changed_when: false
+      failed_when: false
+      delegate_to: localhost
+      become: false
+      run_once: true
+      no_log: true
+
+    - name: Check the FixIt account logins
+      ansible.builtin.assert:
+        that: item.stdout == item.item.user
+        fail_msg: "MongoDB: login as {{item.item.user}} from the control machine failed"
+        success_msg: "MongoDB: login as {{item.item.user}} works"
+      loop: "{{mongo_fixit_logins.results}}"
+      loop_control:
+        label: "{{item.item.user}}"
+      run_once: true
+
 - name: Validate PostgreSQL servers
   hosts: postgresql
   become: true
