@@ -645,6 +645,58 @@
         fail_msg: "PostgreSQL: a login without a password was accepted"
         success_msg: "PostgreSQL: access without a password is refused"
 
+    - name: Read the FixIt accounts' rights
+      ansible.builtin.command:
+        argv:
+          - psql
+          - -p
+          - "{{postgresql_port}}"
+          - -At
+          - -F
+          - "|"
+          - -c
+          - "select rolname, rolsuper, rolcreatedb, rolcreaterole, rolcanlogin from pg_roles where rolname in ('{{postgresql_fixit_setup_user}}', '{{postgresql_fixit_runtime_user}}')"
+      become_user: postgres
+      register: pg_fixit_roles
+      changed_when: false
+
+    - name: Check the FixIt accounts' rights
+      ansible.builtin.assert:
+        that:
+          - (postgresql_fixit_setup_user + '|f|t|t|t') in pg_fixit_roles.stdout_lines
+          - (postgresql_fixit_runtime_user + '|f|f|f|t') in pg_fixit_roles.stdout_lines
+        fail_msg: "PostgreSQL: FixIt accounts' rights are not as expected ({{pg_fixit_roles.stdout_lines | join(', ')}})"
+        success_msg: "PostgreSQL: {{postgresql_fixit_setup_user}} can create databases and roles, {{postgresql_fixit_runtime_user}} can only log in, neither is a superuser"
+
+    - name: Log in as each FixIt account from the control machine
+      ansible.builtin.command:
+        argv:
+          - psql
+          - "host={{ansible_default_ipv4.address}} port={{postgresql_port}} user={{item.user}} dbname=postgres"
+          - -At
+          - -c
+          - "select current_user"
+      environment:
+        PGPASSWORD: "{{item.password}}"
+      loop:
+        - { user: "{{postgresql_fixit_setup_user}}", password: "{{vault_postgresql_fixit_setup_password}}" }
+        - { user: "{{postgresql_fixit_runtime_user}}", password: "{{vault_postgresql_fixit_runtime_password}}" }
+      register: pg_fixit_logins
+      changed_when: false
+      failed_when: false
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+    - name: Check the FixIt account logins
+      ansible.builtin.assert:
+        that: item.stdout == item.item.user
+        fail_msg: "PostgreSQL: login as {{item.item.user}} from the control machine failed"
+        success_msg: "PostgreSQL: login as {{item.item.user}} works"
+      loop: "{{pg_fixit_logins.results}}"
+      loop_control:
+        label: "{{item.item.user}}"
+
 - name: Validate Neo4j servers
   hosts: neo4j
   become: true

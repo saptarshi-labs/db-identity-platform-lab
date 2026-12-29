@@ -30,3 +30,7 @@ postgresql_audit_classes: "ddl,role"
 
 # First admin user
 postgresql_admin_user: "{{lab_prefix}}_pg_admin"
+
+# FixIt bootstrap accounts (passwords from the vault)
+postgresql_fixit_setup_user: fixit_setup
+postgresql_fixit_runtime_user: fixit_runtime

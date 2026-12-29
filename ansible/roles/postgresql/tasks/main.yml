@@ -125,3 +125,24 @@
     - template1
   become_user: postgres
   when: postgresql_audit_enabled
+
+# FixIt bootstrap accounts
+- name: Create the FixIt setup account
+  community.postgresql.postgresql_user:
+    name: "{{postgresql_fixit_setup_user}}"
+    password: "{{vault_postgresql_fixit_setup_password}}"
+    role_attr_flags: LOGIN,CREATEDB,CREATEROLE,NOSUPERUSER
+    no_password_changes: true
+    port: "{{postgresql_port}}"
+  become_user: postgres
+  no_log: true
+
+- name: Create the FixIt runtime account
+  community.postgresql.postgresql_user:
+    name: "{{postgresql_fixit_runtime_user}}"
+    password: "{{vault_postgresql_fixit_runtime_password}}"
+    role_attr_flags: LOGIN,NOCREATEDB,NOCREATEROLE,NOSUPERUSER
+    no_password_changes: true
+    port: "{{postgresql_port}}"
+  become_user: postgres
+  no_log: true
