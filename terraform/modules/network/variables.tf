@@ -23,6 +23,11 @@ variable "address_space" {
   description = "Address range of the VNet"
 }
 
+variable "dns_servers" {
+  type        = list(string)
+  description = "DNS servers for the VNet"
+}
+
 variable "subnets" {
   description = "Subnet name with NSG rules"
   type = map(object({

@@ -23,6 +23,7 @@ module "network" {
   location            = each.value.location
   resource_group_name = azurerm_resource_group.lab.name
   address_space       = each.value.address_space
+  dns_servers         = each.value.dns_servers
   subnets             = each.value.subnets
   nat_gateway_enabled = each.value.nat_gateway_enabled
   tags                = local.tags

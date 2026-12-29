@@ -15,10 +15,13 @@ admin_access = {
 }
 
 # One block per region. ci is the main region (has zones), si is the DR region.
+# dns_servers: [] uses Azure DNS while building. After the domain controller is set up,
+# put its private IP here, for example ["10.20.3.4"], and build the network again.
 regions = {
   ci = {
     location            = "centralindia"
     address_space       = "10.20.0.0/16"
+    dns_servers         = []
     nat_gateway_enabled = true   # internet access for the subnets, billed hourly
     subnets = {
       mgmt     = { address_prefix = "10.20.1.0/24", inbound_rules = [] }
@@ -31,7 +34,8 @@ regions = {
   si = {
     location            = "southindia"
     address_space       = "10.21.0.0/16"
-    nat_gateway_enabled = false
+    dns_servers         = []
+    nat_gateway_enabled = false  # set to true when the DR database nodes are built
     subnets = {
       uat-db-dr = { address_prefix = "10.21.1.0/24", inbound_rules = [] }
     }

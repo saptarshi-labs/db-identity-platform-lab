@@ -66,7 +66,7 @@ variable "image" {
 
 variable "os_disk" {
   type = object({
-    size_gb = number
+    size_gb              = number
     storage_account_type = string
   })
   description = "Root disk size and type"

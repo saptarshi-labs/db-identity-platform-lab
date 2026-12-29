@@ -32,6 +32,10 @@ if ($Part -eq "network" -or $Part -eq "all") {
         $drNat = Read-Host "Internet access (NAT) in DR region, true or false [false]"
         if (-not $drNat) { $drNat = "false" }
 
+        $dnsIps = Read-Host "DNS servers for both regions, comma separated. Enter = Azure DNS; after the domain controller is set up, type its IP []"
+        $dns = "[]"
+        if ($dnsIps) { $dns = "[" + (($dnsIps -split "," | ForEach-Object { '"' + $_.Trim() + '"' }) -join ", ") + "]" }
+
         @"
 resource_group_location = "$mainLoc"
 env                     = "network"
@@ -47,6 +51,7 @@ regions = {
   $mainCode = {
     location            = "$mainLoc"
     address_space       = "$mainNet.0.0/16"
+    dns_servers         = $dns
     nat_gateway_enabled = $mainNat
     subnets = {
       mgmt     = { address_prefix = "$mainNet.1.0/24", inbound_rules = [] }
@@ -59,6 +64,7 @@ regions = {
   $drCode = {
     location            = "$drLoc"
     address_space       = "$drNet.0.0/16"
+    dns_servers         = $dns
     nat_gateway_enabled = $drNat
     subnets = {
       uat-db-dr = { address_prefix = "$drNet.1.0/24", inbound_rules = [] }

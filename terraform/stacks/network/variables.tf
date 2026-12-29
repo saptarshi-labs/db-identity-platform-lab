@@ -23,6 +23,7 @@ variable "regions" {
   type = map(object({
     location            = string
     address_space       = string
+    dns_servers         = list(string)
     nat_gateway_enabled = bool
     subnets = map(object({
       address_prefix = string
