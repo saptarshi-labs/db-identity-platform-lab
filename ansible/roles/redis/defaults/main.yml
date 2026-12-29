@@ -21,3 +21,7 @@ redis_appendonly: true
 
 # First admin user
 redis_admin_user: "{{lab_prefix}}_redis_admin"
+
+# FixIt runtime account (password from the vault), limited to FixIt's keys
+redis_fixit_runtime_user: fixit_runtime
+redis_fixit_prefix: "fixit:"

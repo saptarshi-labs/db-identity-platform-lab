@@ -1022,3 +1022,30 @@
         that: "'NOAUTH' in (redis_no_auth.stdout + redis_no_auth.stderr)"
         fail_msg: "Redis: a command without a password was accepted"
         success_msg: "Redis: access without a password is refused"
+
+    - name: Try commands as the FixIt runtime account, from the control machine
+      ansible.builtin.command:
+        argv: "{{['redis-cli', '-h', ansible_default_ipv4.address, '-p', redis_port | string, '--user', redis_fixit_runtime_user] + item.args}}"
+      environment:
+        REDISCLI_AUTH: "{{vault_redis_fixit_runtime_password}}"
+      loop:
+        - { desc: "can log in", args: ["PING"], expect: "PONG" }
+        - { desc: "can use its own keys", args: ["EXISTS", "{{redis_fixit_prefix}}validate"], expect: "0" }
+        - { desc: "is refused other keys", args: ["EXISTS", "other:validate"], expect: "NOPERM" }
+        - { desc: "is refused admin commands", args: ["CONFIG", "GET", "maxmemory"], expect: "NOPERM" }
+      loop_control:
+        label: "{{item.desc}}"
+      register: redis_fixit_checks
+      changed_when: false
+      failed_when: false
+      delegate_to: localhost
+      become: false
+
+    - name: Check the FixIt runtime account
+      ansible.builtin.assert:
+        that: "(item.item.expect == 'NOPERM' and 'NOPERM' in (item.stdout + item.stderr)) or (item.item.expect != 'NOPERM' and (item.stdout | trim) == item.item.expect)"
+        fail_msg: "Redis: {{redis_fixit_runtime_user}} {{item.item.desc}} failed ({{(item.stdout + ' ' + item.stderr) | trim}})"
+        success_msg: "Redis: {{redis_fixit_runtime_user}} {{item.item.desc}}"
+      loop: "{{redis_fixit_checks.results}}"
+      loop_control:
+        label: "{{item.item.desc}}"

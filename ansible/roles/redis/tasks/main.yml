@@ -2,6 +2,7 @@
 - name: Load secrets for this environment
   ansible.builtin.include_vars:
     file: "{{playbook_dir}}/secrets/vault_{{lab_env}}.yml"
+  no_log: true
 
 # Install
 - name: Create the apt keyrings folder
