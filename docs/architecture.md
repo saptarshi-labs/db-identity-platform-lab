@@ -42,25 +42,29 @@ Each environment is a Terraform workspace with its own state, built from the sam
 | Main region | Central India, using 2 availability zones |
 | DR region | South India |
 | Connection between regions | VNet peering in both directions |
-| Outbound internet for private VMs | NAT Gateway in each region |
+| Outbound internet for private VMs | NAT Gateway in Central India. South India gets one when the DR nodes are built (`nat_gateway_enabled` in `network.tfvars`), because new Azure VMs have no default internet access |
 | Public IP | Pipeline VM only. SSH allowed from one laptop IP, kept as a Terraform variable |
 | Access to other VMs | Through the Pipeline VM, over private IPs |
 
-**Subnets in each region** (address ranges are set in `network.tfvars`):
+**Subnets** (address ranges are set in `network.tfvars`):
 
-| Subnet | Holds |
-|---|---|
-| management | Pipeline VM |
-| identity | Domain controller, Vault |
-| app | Dev server, UAT application server, monitoring |
-| data | Database nodes |
+| Region | Subnet | Holds |
+|---|---|---|
+| Central India | `mgmt` | Pipeline VM |
+| Central India | `dev` | Dev server |
+| Central India | `identity` | Domain controller, Vault |
+| Central India | `uat-app` | UAT application server, monitoring |
+| Central India | `uat-db` | UAT database nodes |
+| South India | `uat-db-dr` | DR database nodes |
 
-Each subnet has its own network security group. Database ports are open only from the app and management subnets, and between database nodes for replication.
+Dev and UAT sit in separate subnets, so their firewall rules can differ.
+
+Each subnet has its own network security group. Until the UAT database nodes are built, Azure's default rule allows all traffic inside the network and across the peering. The rules that open database ports only from `uat-app`, `mgmt` and between database nodes are added at that stage, through `inbound_rules` in `network.tfvars`. Until then, the open internal network is itself a finding for discovery cycle 1.
 
 **DNS, in two phases:**
 
 1. **Build:** the VNets use Azure DNS, so first-boot scripts can reach package repositories.
-2. **Join:** after the domain controller is set up, the VNets' DNS server is set to the domain controller's static IP. The domain controller answers for the lab domain and forwards everything else to Azure DNS.
+2. **Join:** after the domain controller is set up, the VNets' DNS server is set to the domain controller's static IP (`dns_servers` for each region in `network.tfvars`, then the network is built again). The domain controller answers for the lab domain and forwards everything else to Azure DNS.
 
 ## 4. Servers
 
@@ -293,7 +297,6 @@ Privileges are given to roles, and accounts are members of roles, so access is m
 | PostgreSQL failover method (manual or Patroni) | UAT stage |
 | Whether Kubernetes is used for the application, or Docker only | Before building the application |
 | Supported Windows Server image for the domain controller | Before the Terraform `windows-vm` module |
-| Subnet address ranges for the DR region | Before UAT Terraform |
 | FixIt notifications: in-app only, or also email to a local test mailbox | Before building FixIt |
 | Where FixIt stores photos: MongoDB (GridFS) or Azure storage | Before building FixIt |
 | Residents' first login: forced password change after the shared initial password | Before building FixIt |
