@@ -9,74 +9,19 @@ Database platforms often start with local database users: accounts and passwords
 The lab covers:
 
 - MongoDB, PostgreSQL, Neo4j and Redis, running as replicated clusters across two availability zones and a second region
-- A sample application that uses these databases
+- FixIt, a community helpdesk for an apartment society: residents raise issues (plumbing, electrical, housekeeping, security, maintenance), the facility team assigns them to vendors, and everyone follows them to closure. FixIt uses all four databases and creates its own data model
 - Active Directory (LDAP and Kerberos) for identity and HashiCorp Vault for secrets
 - Two cycles of discovery, gap analysis and remediation, the second after new local users are added on purpose
 
+FixIt users log in with AD from the start, while FixIt's own database logins begin as local accounts, so the main focus stays on the database layer. The full design is in [docs/architecture.md](docs/architecture.md).
+
 ## Target architecture
 
-```mermaid
-flowchart TB
-    laptop([Admin laptop])
-
-    subgraph main[Azure main region · 2 availability zones]
-        pipeline[Pipeline VM<br/><small>automation · deployments</small>]
-
-        subgraph dev[Dev]
-            devvm[App + dev databases]
-        end
-
-        subgraph uat[UAT]
-            app[Application]
-            mon[Monitoring]
-            db[(MongoDB · PostgreSQL<br/>Neo4j · Redis clusters)]
-        end
-
-        subgraph identity[Identity]
-            ad[Active Directory<br/><small>LDAP · Kerberos</small>]
-            vault[HashiCorp Vault<br/><small>secrets</small>]
-        end
-    end
-
-    subgraph dr[Azure DR region]
-        drdb[(DR node of<br/>each cluster)]
-    end
-
-    laptop -->|SSH| pipeline
-    pipeline --> devvm
-    pipeline --> app
-    app --> db
-    mon -.-> db
-    db -->|authentication| ad
-    db -->|secrets| vault
-    db -.->|replication| drdb
-
-    classDef ext fill:#eef2f7,stroke:#64748b,color:#1e293b
-    classDef mgmtc fill:#dbeafe,stroke:#2563eb,color:#1e3a8a
-    classDef idc fill:#ede9fe,stroke:#7c3aed,color:#3b0764
-    classDef appc fill:#dcfce7,stroke:#16a34a,color:#14532d
-    classDef dbc fill:#fef3c7,stroke:#d97706,color:#78350f
-    classDef drc fill:#fee2e2,stroke:#dc2626,color:#7f1d1d
-
-    class laptop ext
-    class pipeline mgmtc
-    class ad,vault idc
-    class devvm,app,mon appc
-    class db dbc
-    class drdb drc
-
-    style main fill:#f8fafc,stroke:#0ea5e9,stroke-width:2px
-    style dr fill:#f8fafc,stroke:#0ea5e9,stroke-width:2px,stroke-dasharray:6 4
-    style dev fill:#ffffff,stroke:#cbd5e1
-    style uat fill:#ffffff,stroke:#cbd5e1
-    style identity fill:#ffffff,stroke:#cbd5e1
-```
-
-Only the Pipeline VM is reachable from outside. Every other server is private and managed through it.
+![Target architecture](docs/images/architecture.svg)
 
 ## Tools
 
-Terraform, Azure, PowerShell, Ansible, Ubuntu, Windows Server, MongoDB, PostgreSQL, Neo4j, Redis, HashiCorp Vault, Docker, Python, Java, Prometheus, Grafana.
+Terraform, Azure, PowerShell, Ansible, Ubuntu, Windows Server, MongoDB, PostgreSQL, Neo4j, Redis, HashiCorp Vault, Docker, Python, Django, Prometheus, Grafana.
 
 ## Running it
 

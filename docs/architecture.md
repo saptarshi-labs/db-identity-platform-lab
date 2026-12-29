@@ -99,6 +99,22 @@ Each subnet has its own network security group. Database ports are open only fro
 
 **Main features:** raise a ticket, assign it, comment and attach photos, change status, notifications, and simple reports (open tickets per block, average time to close, tickets per vendor).
 
+**Categories:** each ticket has a category, and each category is handled by a vendor trade. Categories are data that FixIt's admin manages, not a fixed list in the code. A starting set is loaded at onboarding, and the society can add its own later:
+
+| Category | Examples |
+|---|---|
+| Electrical | Power failure in a flat, common-area lights, wiring |
+| Plumbing | Leaks, blocked drains, low water pressure |
+| Housekeeping and cleaning | Common areas, staircases, garbage collection |
+| Security | Gate entry, visitors, CCTV |
+| Maintenance | Lifts, power backup, water pumps, sewage treatment plant |
+| Civil and carpentry | Seepage, cracks, doors and windows, painting |
+| Pest control | Mosquitoes, termites, rodents |
+| Gardening | Landscaping, trees, park areas |
+| Amenities | Clubhouse, gym, pool, parking |
+
+In AD, all vendors share one group, `dipl-fixit-vendors`, which gives the Vendor role in FixIt. Which categories a vendor handles is a FixIt setting, so adding a category needs no change in AD or Ansible.
+
 **Where the data lives:**
 
 | Database | Holds | Why this database |
@@ -253,3 +269,8 @@ Privileges are given to roles, and accounts are members of roles, so access is m
 | Whether Kubernetes is used for the application, or Docker only | Before building the application |
 | Supported Windows Server image for the domain controller | Before the Terraform `windows-vm` module |
 | Subnet address ranges for the DR region | Before UAT Terraform |
+| FixIt notifications: in-app only, or also email to a local test mailbox | Before building FixIt |
+| Where FixIt stores photos: MongoDB (GridFS) or Azure storage | Before building FixIt |
+| Residents' first login: forced password change after the shared initial password | Before building FixIt |
+| Ticket priority and time limits, with escalation to the facility manager | Before building FixIt |
+| Starting categories: built into FixIt, or loaded from a sample file | Before building FixIt |
