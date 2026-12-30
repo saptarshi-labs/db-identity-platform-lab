@@ -55,3 +55,6 @@ windows_vms = {
     data_disks = {}
   }
 }
+
+# No load balancers
+load_balancers = {}

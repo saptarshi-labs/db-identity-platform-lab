@@ -16,7 +16,7 @@ variable "ssh_public_key_path" {
 variable "ansible_public_key_path" {
   type        = string
   default     = null
-  description = "Pipeline VM's Ansible public key path on the laptop"
+  description = "Pipeline VM's Ansible public key path on the laptop; null when building the Pipeline VM itself"
 }
 
 variable "admin_username" {
@@ -106,4 +106,18 @@ variable "windows_admin_password" {
   sensitive   = true
   default     = null
   description = "Windows administrator password, from lab-deploy.ps1; null when the workspace has no Windows VMs"
+}
+
+variable "load_balancers" {
+  type = map(object({
+    region     = string
+    subnet     = string
+    private_ip = string
+    zones      = list(string)
+    port       = number
+    probe_port = number
+    probe_path = string
+    backends   = list(string)
+  }))
+  description = "Internal load balancers; backends are keys from vms; empty map when there are none"
 }

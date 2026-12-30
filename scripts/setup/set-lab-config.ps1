@@ -206,6 +206,8 @@ vms = {
 }
 
 windows_vms = {}
+
+load_balancers = {}
 "@ | Set-Content -Path $pipeFile
         Write-Host "Saved pipeline.tfvars"
     }
@@ -293,6 +295,8 @@ windows_vms = {
     data_disks = {}
   }
 }
+
+load_balancers = {}
 "@ | Set-Content -Path $identityFile
         Write-Host "Saved identity.tfvars"
     }
@@ -378,6 +382,8 @@ vms = {
 }
 
 windows_vms = {}
+
+load_balancers = {}
 "@ | Set-Content -Path $devFile
         Write-Host "Saved dev.tfvars"
     }

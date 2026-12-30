@@ -5,14 +5,16 @@ locals {
     env     = terraform.workspace
   }
 
-  # Regions and region/subnet pairs used by the Linux and Windows VMs in this workspace
+  # Regions and region/subnet pairs used by the VMs and load balancers in this workspace
   regions = toset(concat(
     [for v in values(var.vms) : v.region],
-    [for v in values(var.windows_vms) : v.region]
+    [for v in values(var.windows_vms) : v.region],
+    [for l in values(var.load_balancers) : l.region]
   ))
   subnet_keys = toset(concat(
     [for v in values(var.vms) : "${v.region}/${v.subnet}"],
-    [for v in values(var.windows_vms) : "${v.region}/${v.subnet}"]
+    [for v in values(var.windows_vms) : "${v.region}/${v.subnet}"],
+    [for l in values(var.load_balancers) : "${l.region}/${l.subnet}"]
   ))
 
   # SSH keys for every VM: the laptop key, plus the Pipeline VM's Ansible key once it exists
@@ -93,5 +95,23 @@ module "windows_vm" {
   data_disks          = each.value.data_disks
   data_disk_type      = var.data_disk_type
   auto_shutdown       = var.auto_shutdown
+  tags                = local.tags
+}
+
+# One internal load balancer per entry in load_balancers; backends are VM keys from vms
+module "lb" {
+  source   = "../../modules/internal-lb"
+  for_each = var.load_balancers
+
+  name                = "${var.name_prefix}-${each.value.region}-${each.key}-lb"
+  resource_group_name = data.azurerm_resource_group.lab.name
+  location            = data.azurerm_virtual_network.this[each.value.region].location
+  subnet_id           = data.azurerm_subnet.this["${each.value.region}/${each.value.subnet}"].id
+  private_ip_address  = each.value.private_ip
+  zones               = each.value.zones
+  port                = each.value.port
+  probe_port          = each.value.probe_port
+  probe_path          = each.value.probe_path
+  backend_nic_ids     = { for b in each.value.backends : b => module.vm[b].nic_id }
   tags                = local.tags
 }

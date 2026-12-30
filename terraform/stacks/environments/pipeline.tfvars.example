@@ -43,3 +43,6 @@ vms = {
 
 # No Windows VMs
 windows_vms = {}
+
+# No load balancers
+load_balancers = {}

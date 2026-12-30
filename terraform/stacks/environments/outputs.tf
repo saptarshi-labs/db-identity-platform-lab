@@ -42,3 +42,8 @@ output "computer_names" {
   description = "Computer name inside Windows for each Windows VM"
   value       = { for k, m in module.windows_vm : k => m.computer_name }
 }
+
+output "lb_private_ips" {
+  description = "Private IP of each internal load balancer"
+  value       = { for k, m in module.lb : k => m.private_ip }
+}
