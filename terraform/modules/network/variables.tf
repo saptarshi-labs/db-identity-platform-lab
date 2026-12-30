@@ -25,7 +25,7 @@ variable "address_space" {
 
 variable "dns_servers" {
   type        = list(string)
-  description = "DNS servers for the VNet"
+  description = "DNS servers for the VNet; empty list uses Azure DNS"
 }
 
 variable "subnets" {
@@ -35,6 +35,8 @@ variable "subnets" {
     inbound_rules = list(object({
       name     = string
       priority = number
+      access   = string
+      protocol = string
       ports    = list(string)
       source   = string
     }))

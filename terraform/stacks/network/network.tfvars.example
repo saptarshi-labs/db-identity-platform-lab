@@ -14,9 +14,7 @@ admin_access = {
   priority = 100
 }
 
-# One block per region. ci is the main region (has zones), si is the DR region.
-# dns_servers: [] uses Azure DNS while building. After the domain controller is set up,
-# put its private IP here, for example ["10.20.3.4"], and build the network again.
+# ci = main, si = DR; dns_servers [] = Azure DNS (later the DC's IP); inbound_rules = allowed traffic, rest denied
 regions = {
   ci = {
     location            = "centralindia"
@@ -24,11 +22,48 @@ regions = {
     dns_servers         = []
     nat_gateway_enabled = true   # internet access for the subnets, billed hourly
     subnets = {
-      mgmt     = { address_prefix = "10.20.1.0/24", inbound_rules = [] }
-      dev      = { address_prefix = "10.20.2.0/24", inbound_rules = [] }
-      identity = { address_prefix = "10.20.3.0/24", inbound_rules = [] }
-      uat-app  = { address_prefix = "10.20.4.0/24", inbound_rules = [] }
-      uat-db   = { address_prefix = "10.20.5.0/24", inbound_rules = [] }
+      mgmt = {
+        address_prefix = "10.20.1.0/24"
+        inbound_rules = [
+          { name = "deny-vnet", priority = 4000, access = "Deny", protocol = "*", ports = ["0-65535"], source = "VirtualNetwork" },
+        ]
+      }
+      dev = {
+        address_prefix = "10.20.2.0/24"
+        inbound_rules = [
+          { name = "ssh-from-mgmt", priority = 200, access = "Allow", protocol = "Tcp", ports = ["22"], source = "10.20.1.0/24" },
+          { name = "db-from-mgmt", priority = 210, access = "Allow", protocol = "Tcp", ports = ["27017", "5432", "7474", "7687", "6379"], source = "10.20.1.0/24" },
+          { name = "deny-vnet", priority = 4000, access = "Deny", protocol = "*", ports = ["0-65535"], source = "VirtualNetwork" },
+        ]
+      }
+      identity = {
+        address_prefix = "10.20.3.0/24"
+        inbound_rules = [
+          { name = "ad-tcp", priority = 200, access = "Allow", protocol = "Tcp", ports = ["53", "88", "135", "389", "445", "464", "636", "3268-3269", "49152-65535"], source = "VirtualNetwork" },
+          { name = "ad-udp", priority = 210, access = "Allow", protocol = "Udp", ports = ["53", "88", "123", "389", "464"], source = "VirtualNetwork" },
+          { name = "ssh-from-mgmt", priority = 220, access = "Allow", protocol = "Tcp", ports = ["22"], source = "10.20.1.0/24" },
+          { name = "deny-vnet", priority = 4000, access = "Deny", protocol = "*", ports = ["0-65535"], source = "VirtualNetwork" },
+        ]
+      }
+      uat-app = {
+        address_prefix = "10.20.4.0/24"
+        inbound_rules = [
+          { name = "ssh-from-mgmt", priority = 200, access = "Allow", protocol = "Tcp", ports = ["22"], source = "10.20.1.0/24" },
+          { name = "web-from-mgmt", priority = 210, access = "Allow", protocol = "Tcp", ports = ["80", "443", "3000"], source = "10.20.1.0/24" },
+          { name = "deny-vnet", priority = 4000, access = "Deny", protocol = "*", ports = ["0-65535"], source = "VirtualNetwork" },
+        ]
+      }
+      uat-db = {
+        address_prefix = "10.20.5.0/24"
+        inbound_rules = [
+          { name = "ssh-from-mgmt", priority = 200, access = "Allow", protocol = "Tcp", ports = ["22"], source = "10.20.1.0/24" },
+          { name = "db-from-app", priority = 210, access = "Allow", protocol = "Tcp", ports = ["27017", "5432", "7687", "6379", "26379"], source = "10.20.4.0/24" },
+          { name = "db-from-mgmt", priority = 220, access = "Allow", protocol = "Tcp", ports = ["27017", "5432", "7474", "7687", "6379", "26379"], source = "10.20.1.0/24" },
+          { name = "cluster-from-db", priority = 230, access = "Allow", protocol = "Tcp", ports = ["27017", "5432", "5000", "6000", "7000", "7687", "7688", "6379", "26379", "8008", "2379-2380"], source = "10.20.5.0/24" },
+          { name = "cluster-from-dr", priority = 240, access = "Allow", protocol = "Tcp", ports = ["27017", "5432", "5000", "6000", "7000", "7687", "7688", "6379", "26379", "8008", "2379-2380"], source = "10.21.1.0/24" },
+          { name = "deny-vnet", priority = 4000, access = "Deny", protocol = "*", ports = ["0-65535"], source = "VirtualNetwork" },
+        ]
+      }
     }
   }
   si = {
@@ -37,7 +72,17 @@ regions = {
     dns_servers         = []
     nat_gateway_enabled = false  # set to true when the DR database nodes are built
     subnets = {
-      uat-db-dr = { address_prefix = "10.21.1.0/24", inbound_rules = [] }
+      uat-db-dr = {
+        address_prefix = "10.21.1.0/24"
+        inbound_rules = [
+          { name = "ssh-from-mgmt", priority = 200, access = "Allow", protocol = "Tcp", ports = ["22"], source = "10.20.1.0/24" },
+          { name = "db-from-app", priority = 210, access = "Allow", protocol = "Tcp", ports = ["27017", "5432", "7687", "6379", "26379"], source = "10.20.4.0/24" },
+          { name = "db-from-mgmt", priority = 220, access = "Allow", protocol = "Tcp", ports = ["27017", "5432", "7474", "7687", "6379", "26379"], source = "10.20.1.0/24" },
+          { name = "cluster-from-db", priority = 230, access = "Allow", protocol = "Tcp", ports = ["27017", "5432", "5000", "6000", "7000", "7687", "7688", "6379", "26379", "8008", "2379-2380"], source = "10.20.5.0/24" },
+          { name = "cluster-from-dr", priority = 240, access = "Allow", protocol = "Tcp", ports = ["27017", "5432", "5000", "6000", "7000", "7687", "7688", "6379", "26379", "8008", "2379-2380"], source = "10.21.1.0/24" },
+          { name = "deny-vnet", priority = 4000, access = "Deny", protocol = "*", ports = ["0-65535"], source = "VirtualNetwork" },
+        ]
+      }
     }
   }
 }

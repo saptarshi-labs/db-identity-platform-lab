@@ -57,8 +57,8 @@ resource "azurerm_network_security_rule" "inbound" {
   name                        = each.value.rule.name
   priority                    = each.value.rule.priority
   direction                   = "Inbound"
-  access                      = "Allow"
-  protocol                    = "Tcp"
+  access                      = each.value.rule.access
+  protocol                    = each.value.rule.protocol
   source_port_range           = "*"
   destination_port_ranges     = each.value.rule.ports
   source_address_prefix       = each.value.rule.source

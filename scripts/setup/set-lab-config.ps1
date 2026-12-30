@@ -25,18 +25,56 @@ if ($Part -eq "network" -or $Part -eq "all") {
         $mainNat = Read-Host "Internet access (NAT) in main region, true or false [true]"
         if (-not $mainNat) { $mainNat = "true" }
 
-        $drLoc = Read-Host "DR region [southindia]"
-        if (-not $drLoc) { $drLoc = "southindia" }
-        $drCode = Read-Host "DR region short code [si]"
-        if (-not $drCode) { $drCode = "si" }
-        $drNet = Read-Host "DR region network, first two parts [10.21]"
-        if (-not $drNet) { $drNet = "10.21" }
-        $drNat = Read-Host "Internet access (NAT) in DR region, true or false [false]"
-        if (-not $drNat) { $drNat = "false" }
+        $drOn = Read-Host "Include the DR region? y or n [n]"
+        $drNet = "10.21"
+        if ($drOn -eq "y") {
+            $drLoc = Read-Host "DR region [southindia]"
+            if (-not $drLoc) { $drLoc = "southindia" }
+            $drCode = Read-Host "DR region short code [si]"
+            if (-not $drCode) { $drCode = "si" }
+            $drNet = Read-Host "DR region network, first two parts [10.21]"
+            if (-not $drNet) { $drNet = "10.21" }
+        }
 
         $dnsIps = Read-Host "DNS servers for both regions, comma separated. Enter = Azure DNS; after the domain controller is set up, type its IP []"
         $dns = "[]"
         if ($dnsIps) { $dns = "[" + (($dnsIps -split "," | ForEach-Object { '"' + $_.Trim() + '"' }) -join ", ") + "]" }
+
+        # Subnet ranges and port lists used by the firewall rules
+        $mgmt     = "$mainNet.1.0/24"
+        $app      = "$mainNet.4.0/24"
+        $db       = "$mainNet.5.0/24"
+        $drDb     = "$drNet.1.0/24"
+        $appPorts = '"27017", "5432", "7687", "6379", "26379"'
+        $admPorts = '"27017", "5432", "7474", "7687", "6379", "26379"'
+        $clsPorts = '"27017", "5432", "5000", "6000", "7000", "7687", "7688", "6379", "26379", "8008", "2379-2380"'
+        $deny     = '{ name = "deny-vnet", priority = 4000, access = "Deny", protocol = "*", ports = ["0-65535"], source = "VirtualNetwork" }'
+
+        # DR region block, only when DR is included (NAT is always on in DR)
+        $drBlock = ""
+        if ($drOn -eq "y") {
+            $drBlock = @"
+  $drCode = {
+    location            = "$drLoc"
+    address_space       = "$drNet.0.0/16"
+    dns_servers         = $dns
+    nat_gateway_enabled = true
+    subnets = {
+      uat-db-dr = {
+        address_prefix = "$drDb"
+        inbound_rules = [
+          { name = "ssh-from-mgmt", priority = 200, access = "Allow", protocol = "Tcp", ports = ["22"], source = "$mgmt" },
+          { name = "db-from-app", priority = 210, access = "Allow", protocol = "Tcp", ports = [$appPorts], source = "$app" },
+          { name = "db-from-mgmt", priority = 220, access = "Allow", protocol = "Tcp", ports = [$admPorts], source = "$mgmt" },
+          { name = "cluster-from-db", priority = 230, access = "Allow", protocol = "Tcp", ports = [$clsPorts], source = "$db" },
+          { name = "cluster-from-dr", priority = 240, access = "Allow", protocol = "Tcp", ports = [$clsPorts], source = "$drDb" },
+          $deny,
+        ]
+      }
+    }
+  }
+"@
+        }
 
         @"
 resource_group_location = "$mainLoc"
@@ -56,23 +94,51 @@ regions = {
     dns_servers         = $dns
     nat_gateway_enabled = $mainNat
     subnets = {
-      mgmt     = { address_prefix = "$mainNet.1.0/24", inbound_rules = [] }
-      dev      = { address_prefix = "$mainNet.2.0/24", inbound_rules = [] }
-      identity = { address_prefix = "$mainNet.3.0/24", inbound_rules = [] }
-      uat-app  = { address_prefix = "$mainNet.4.0/24", inbound_rules = [] }
-      uat-db   = { address_prefix = "$mainNet.5.0/24", inbound_rules = [] }
+      mgmt = {
+        address_prefix = "$mgmt"
+        inbound_rules = [
+          $deny,
+        ]
+      }
+      dev = {
+        address_prefix = "$mainNet.2.0/24"
+        inbound_rules = [
+          { name = "ssh-from-mgmt", priority = 200, access = "Allow", protocol = "Tcp", ports = ["22"], source = "$mgmt" },
+          { name = "db-from-mgmt", priority = 210, access = "Allow", protocol = "Tcp", ports = ["27017", "5432", "7474", "7687", "6379"], source = "$mgmt" },
+          $deny,
+        ]
+      }
+      identity = {
+        address_prefix = "$mainNet.3.0/24"
+        inbound_rules = [
+          { name = "ad-tcp", priority = 200, access = "Allow", protocol = "Tcp", ports = ["53", "88", "135", "389", "445", "464", "636", "3268-3269", "49152-65535"], source = "VirtualNetwork" },
+          { name = "ad-udp", priority = 210, access = "Allow", protocol = "Udp", ports = ["53", "88", "123", "389", "464"], source = "VirtualNetwork" },
+          { name = "ssh-from-mgmt", priority = 220, access = "Allow", protocol = "Tcp", ports = ["22"], source = "$mgmt" },
+          $deny,
+        ]
+      }
+      uat-app = {
+        address_prefix = "$app"
+        inbound_rules = [
+          { name = "ssh-from-mgmt", priority = 200, access = "Allow", protocol = "Tcp", ports = ["22"], source = "$mgmt" },
+          { name = "web-from-mgmt", priority = 210, access = "Allow", protocol = "Tcp", ports = ["80", "443", "3000"], source = "$mgmt" },
+          $deny,
+        ]
+      }
+      uat-db = {
+        address_prefix = "$db"
+        inbound_rules = [
+          { name = "ssh-from-mgmt", priority = 200, access = "Allow", protocol = "Tcp", ports = ["22"], source = "$mgmt" },
+          { name = "db-from-app", priority = 210, access = "Allow", protocol = "Tcp", ports = [$appPorts], source = "$app" },
+          { name = "db-from-mgmt", priority = 220, access = "Allow", protocol = "Tcp", ports = [$admPorts], source = "$mgmt" },
+          { name = "cluster-from-db", priority = 230, access = "Allow", protocol = "Tcp", ports = [$clsPorts], source = "$db" },
+          { name = "cluster-from-dr", priority = 240, access = "Allow", protocol = "Tcp", ports = [$clsPorts], source = "$drDb" },
+          $deny,
+        ]
+      }
     }
   }
-  $drCode = {
-    location            = "$drLoc"
-    address_space       = "$drNet.0.0/16"
-    dns_servers         = $dns
-    nat_gateway_enabled = $drNat
-    subnets = {
-      uat-db-dr = { address_prefix = "$drNet.1.0/24", inbound_rules = [] }
-    }
-  }
-}
+$drBlock}
 "@ | Set-Content -Path $netFile
         Write-Host "Saved network.tfvars"
     }

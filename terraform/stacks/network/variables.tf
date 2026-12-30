@@ -30,6 +30,8 @@ variable "regions" {
       inbound_rules = list(object({
         name     = string
         priority = number
+        access   = string
+        protocol = string
         ports    = list(string)
         source   = string
       }))
