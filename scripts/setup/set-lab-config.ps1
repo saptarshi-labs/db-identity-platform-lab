@@ -1,10 +1,11 @@
-# Purpose: Setup the network.tfvars, pipeline.tfvars and identity.tfvars.
+# Purpose: Setup the network.tfvars, pipeline.tfvars, identity.tfvars and dev.tfvars.
 
 param([string]$Part = "all")
 
 $netFile      = "$PSScriptRoot\..\..\terraform\stacks\network\network.tfvars"
 $pipeFile     = "$PSScriptRoot\..\..\terraform\stacks\environments\pipeline.tfvars"
 $identityFile = "$PSScriptRoot\..\..\terraform\stacks\environments\identity.tfvars"
+$devFile      = "$PSScriptRoot\..\..\terraform\stacks\environments\dev.tfvars"
 $common       = "$PSScriptRoot\..\..\terraform\common.tfvars"
 
 # Network settings
@@ -294,5 +295,90 @@ windows_vms = {
 }
 "@ | Set-Content -Path $identityFile
         Write-Host "Saved identity.tfvars"
+    }
+}
+
+# Dev server settings
+if ($Part -eq "dev" -or $Part -eq "all") {
+    $write = "new"
+    if (Test-Path $devFile) {
+        $write = Read-Host "dev.tfvars already exists. Press Enter to keep it, or type new to change it"
+    }
+
+    if ($write -eq "new") {
+        $prefix = (Select-String -Path $common -Pattern '^\s*name_prefix\s*=\s*"(.+)"').Matches[0].Groups[1].Value
+        $keyDefault = (Join-Path $HOME ".ssh\$($prefix)_ansible_lab.pub") -replace '\\', '/'
+
+        Write-Host "`nDev server settings"
+        $user = Read-Host "Login user name, not admin or root [labadmin]"
+        if (-not $user) { $user = "labadmin" }
+        $keyPath = Read-Host "Ansible public key on this laptop [$keyDefault]"
+        if (-not $keyPath) { $keyPath = $keyDefault }
+        $keyPath = $keyPath -replace '\\', '/'
+        $region = Read-Host "Region short code [ci]"
+        if (-not $region) { $region = "ci" }
+        $zone = Read-Host "Zone [1]"
+        if (-not $zone) { $zone = "1" }
+        $size = Read-Host "VM size [Standard_B2s_v2]"
+        if (-not $size) { $size = "Standard_B2s_v2" }
+        $ip = Read-Host "Private IP in the dev subnet [10.20.2.10]"
+        if (-not $ip) { $ip = "10.20.2.10" }
+        $dataGb = Read-Host "Data disk size in GB [64]"
+        if (-not $dataGb) { $dataGb = "64" }
+        $logsGb = Read-Host "Log disk size in GB [32]"
+        if (-not $logsGb) { $logsGb = "32" }
+        $time = Read-Host "Daily shutdown time, HHMM [0100]"
+        if (-not $time) { $time = "0100" }
+        $tz = Read-Host "Time zone [India Standard Time]"
+        if (-not $tz) { $tz = "India Standard Time" }
+
+        if (-not (Test-Path $keyPath)) {
+            Write-Host "Note: $keyPath does not exist yet. Build the Pipeline VM first; lab-deploy.ps1 copies the key there." -ForegroundColor Yellow
+        }
+
+        @"
+admin_username = "$user"
+
+ansible_public_key_path = "$keyPath"
+
+image = {
+  publisher = "Canonical"
+  offer     = "0001-com-ubuntu-server-jammy"
+  sku       = "22_04-lts-gen2"
+  version   = "latest"
+}
+
+os_disk = {
+  size_gb              = 30
+  storage_account_type = "StandardSSD_LRS"
+}
+
+data_disk_type = "StandardSSD_LRS"
+
+auto_shutdown = {
+  enabled  = true
+  time     = "$time"
+  timezone = "$tz"
+}
+
+vms = {
+  dev = {
+    region     = "$region"
+    subnet     = "dev"
+    zone       = "$zone"
+    size       = "$size"
+    private_ip = "$ip"
+    public_ip  = false
+    role       = "base"
+    data_disks = {
+      data = { lun = 0, size_gb = $dataGb, caching = "ReadOnly" }
+      logs = { lun = 1, size_gb = $logsGb, caching = "None" }
+    }
+  }
+}
+
+windows_vms = {}
+"@ | Set-Content -Path $devFile
+        Write-Host "Saved dev.tfvars"
     }
 }
