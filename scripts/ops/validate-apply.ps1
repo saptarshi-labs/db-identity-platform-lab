@@ -5,9 +5,10 @@ param([string]$Stack = "", [string]$Workspace = "")
 $common = "$PSScriptRoot\..\..\terraform\common.tfvars"
 if (-not (Test-Path $common)) { Write-Host "Not found: terraform\common.tfvars. Copy common.tfvars.example and fill it in." -ForegroundColor Red; exit 1 }
 $project = (Select-String -Path $common -Pattern '^\s*project\s*=\s*"(.+)"').Matches[0].Groups[1].Value
+$prefix  = (Select-String -Path $common -Pattern '^\s*name_prefix\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 
 if (-not $Stack) { $Stack = Read-Host "Stack (network or environments)" }
-if ($Stack -eq "environments" -and -not $Workspace) { $Workspace = Read-Host "Workspace (pipeline, dev or uat)" }
+if ($Stack -eq "environments" -and -not $Workspace) { $Workspace = Read-Host "Workspace (pipeline, identity, dev or uat)" }
 
 $stackPath = "$PSScriptRoot\..\..\terraform\stacks\$stack"
 if (-not (Test-Path $stackPath)) { Write-Host "Stack folder not found: $stackPath" -ForegroundColor Red; exit 1 }
@@ -88,8 +89,50 @@ if ($stack -eq "network") {
         }
     }
 } else {
+    $rg      = "$prefix-rg-lab"
+    $out     = terraform output -json | ConvertFrom-Json
+    $vms     = $out.vm_names.value.PSObject.Properties
+    $winKeys = @($out.computer_names.value.PSObject.Properties.Name)
+
     Write-Host ""
-    Write-Host "VM checks not added yet"
+    Write-Host "Check 3: VMs running"
+    foreach ($v in $vms) {
+        $state = az vm get-instance-view -g $rg -n $v.Value --query "instanceView.statuses[?starts_with(code, 'PowerState/')].displayStatus | [0]" -o tsv
+        if ($state -eq "VM running") { Write-Host "  PASS  $($v.Value)" -ForegroundColor Green; $pass++ }
+        else { Write-Host "  FAIL  $($v.Value) is $state" -ForegroundColor Red; $fail++ }
+    }
+
+    Write-Host ""
+    Write-Host "Check 4: first-boot setup finished (about 30 seconds per Linux VM)"
+    foreach ($v in $vms) {
+        if ($winKeys -contains $v.Name) {
+            $result = az vm run-command show -g $rg --vm-name $v.Value --run-command-name windows-baseline --instance-view --query "instanceView.executionState" -o tsv
+            $ok = $result -eq "Succeeded"
+        } else {
+            $result = az vm run-command invoke -g $rg -n $v.Value --command-id RunShellScript --scripts "cloud-init status" --query "value[0].message" -o tsv
+            $ok = $result -match "status: done"
+        }
+        if ($ok) { Write-Host "  PASS  $($v.Value)" -ForegroundColor Green; $pass++ }
+        else { Write-Host "  FAIL  $($v.Value): $result" -ForegroundColor Red; $fail++ }
+    }
+
+    $lbs = az network lb list -g $rg --query "[?tags.env=='$envTag'].{name:name, members:length(backendAddressPools[0].backendIPConfigurations)}" -o json | ConvertFrom-Json
+    if ($lbs) {
+        Write-Host ""
+        Write-Host "Check 5: load balancers have members"
+        foreach ($lb in $lbs) {
+            if ($lb.members -gt 0) { Write-Host "  PASS  $($lb.name) has $($lb.members) member(s)" -ForegroundColor Green; $pass++ }
+            else { Write-Host "  FAIL  $($lb.name) has no members" -ForegroundColor Red; $fail++ }
+        }
+    }
+
+    if ($workspace -eq "pipeline") {
+        Write-Host ""
+        Write-Host "Check 6: Ansible key copied to the laptop"
+        $keyFile = Join-Path $HOME ".ssh\$($prefix)_ansible_lab.pub"
+        if (Test-Path $keyFile) { Write-Host "  PASS  $keyFile" -ForegroundColor Green; $pass++ }
+        else { Write-Host "  FAIL  $keyFile not found" -ForegroundColor Red; $fail++ }
+    }
 }
 
 Pop-Location

@@ -5,299 +5,181 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>db-identity-platform-lab: setup guide</title>
 <style>
-  :root {
-    --bg: #f6f7f9; --card: #ffffff; --text: #1d2228; --muted: #5d6670;
-    --border: #dde1e6; --code: #eef0f3; --accent: #2f6fde; --done: #1f9d55; --ph: #b4530a;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #15181c; --card: #1e2227; --text: #e6e8eb; --muted: #9aa3ad;
-      --border: #30363d; --code: #272c33; --accent: #6a9cf0; --done: #3cc07a; --ph: #f0a35e;
-    }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text);
-         font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
-  header { position: sticky; top: 0; background: var(--card); border-bottom: 1px solid var(--border);
-           padding: 14px 20px; z-index: 1; }
-  .wrap { max-width: 820px; margin: 0 auto; }
-  h1 { font-size: 19px; margin: 0 0 8px; }
-  .bar-row { display: flex; align-items: center; gap: 12px; }
-  .bar { flex: 1; height: 10px; background: var(--code); border-radius: 5px; overflow: hidden; }
-  .fill { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
-  .fill.full { background: var(--done); }
-  #count { font-size: 13px; color: var(--muted); white-space: nowrap; }
-  button { font: inherit; font-size: 13px; cursor: pointer; border: 1px solid var(--border);
-           background: var(--card); color: var(--text); border-radius: 6px; padding: 3px 10px; }
-  main { padding: 10px 20px 40px; }
-  h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
-       margin: 26px 0 8px; }
-  .step { background: var(--card); border: 1px solid var(--border); border-radius: 8px;
-          margin-bottom: 10px; }
-  .head { display: flex; align-items: center; gap: 10px; padding: 12px 14px; cursor: pointer; }
-  .head input { width: 18px; height: 18px; accent-color: var(--done); cursor: pointer; }
-  .head .title { font-weight: 600; }
-  .body { padding: 0 14px 12px 42px; }
-  .step.done .head .title { color: var(--done); }
-  .step.done .body { display: none; }
-  .step.done.open .body { display: block; }
-  .body p { margin: 4px 0; }
-  .where { color: var(--muted); font-size: 13px; }
-  .cmd { display: flex; align-items: flex-start; gap: 8px; background: var(--code);
-         border-radius: 6px; padding: 8px 10px; margin: 6px 0; }
-  .cmd code { flex: 1; font: 13px/1.5 Consolas, monospace; white-space: pre; overflow-x: auto; }
-  .ph { color: var(--ph); font-weight: 600; }
-  .note { font-size: 13px; color: var(--muted); }
+  :root { --bg:#f4f6f9; --card:#fff; --text:#1d2228; --muted:#5d6670; --border:#dde1e6; --code:#eef0f3; --accent:#2f6fde; --done:#1f9d55; --ph:#b4530a; --soft:#f7f9fc; --term:#0f1720; --termtext:#d6deeb; --ans:#7fdbca; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#15181c; --card:#1e2227; --text:#e6e8eb; --muted:#9aa3ad; --border:#30363d; --code:#272c33; --accent:#6a9cf0; --done:#3cc07a; --ph:#f0a35e; --soft:#23282e; } }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.5 "Segoe UI",system-ui,sans-serif; }
+  .wrap { max-width:960px; margin:0 auto; padding:0 20px; }
+  header { background:var(--card); border-bottom:1px solid var(--border); padding:12px 0; }
+  h1 { font-size:19px; margin:0 0 8px; }
+  .bar-row { display:flex; align-items:center; gap:12px; }
+  .bar { flex:1; height:8px; background:var(--code); border-radius:4px; overflow:hidden; }
+  .fill { height:100%; width:0; background:var(--accent); transition:width .3s; }
+  #count { font-size:13px; color:var(--muted); white-space:nowrap; }
+  button { font:inherit; font-size:13px; cursor:pointer; border:1px solid var(--border); background:var(--card); color:var(--text); border-radius:6px; padding:4px 12px; }
+  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+  main { padding:20px 0 48px; }
+  .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:16px 18px; margin-bottom:12px; }
+  .card h3 { margin:0; font-size:17px; display:flex; align-items:center; gap:10px; }
+  .card h3 .t { flex:1; }
+  .card.isdone h3 .t { color:var(--done); }
+  .num { display:inline-flex; align-items:center; justify-content:center; min-width:26px; height:26px; border-radius:13px; background:var(--code); font-size:12px; font-weight:600; }
+  .time { font-size:12px; color:var(--muted); font-weight:normal; }
+  .purpose { color:var(--muted); margin:6px 0 12px; }
+  .label { font-size:12px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+  .cmd { display:flex; gap:8px; align-items:flex-start; background:var(--code); border-radius:6px; padding:7px 10px; margin:4px 0 8px; }
+  .cmd code { flex:1; font:13px/1.5 Consolas,monospace; white-space:pre; overflow-x:auto; }
+  .cmd button { font-size:12px; padding:2px 10px; }
+  table { width:100%; border-collapse:collapse; font-size:14px; margin:6px 0 10px; }
+  th { text-align:left; font-size:12px; color:var(--muted); font-weight:600; padding:4px 8px; border-bottom:1px solid var(--border); }
+  td { padding:5px 8px; border-bottom:1px solid var(--border); vertical-align:top; }
+  td:first-child { width:42%; color:var(--muted); }
+  td code, p code, li code { font-family:Consolas,monospace; font-size:13px; background:var(--code); padding:1px 5px; border-radius:4px; }
+  .doneline b { color:var(--done); }
+  details { margin-top:6px; font-size:14px; color:var(--muted); }
+  summary { cursor:pointer; color:var(--accent); font-size:13px; }
+  details p { margin:6px 0; }
+  .ph { color:var(--ph); font-weight:600; }
+  input[type=checkbox] { width:18px; height:18px; accent-color:var(--done); cursor:pointer; }
+  .fails { background:var(--soft); border:1px dashed var(--border); border-radius:10px; padding:10px 18px; font-size:14px; color:var(--muted); margin-top:20px; }
+  .fails ul { padding-left:18px; margin:6px 0; }
+  /* sidebar */
+  .split { display:grid; grid-template-columns:230px 1fr; gap:16px; align-items:start; }
+  .side { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:8px; position:sticky; top:10px; }
+  .side .grp { font-size:11px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:10px 8px 4px; }
+  .side a { display:flex; gap:8px; align-items:center; padding:5px 8px; border-radius:6px; color:var(--text); text-decoration:none; font-size:14px; cursor:pointer; }
+  .side a:hover { background:var(--soft); }
+  .side a.cur { background:var(--code); font-weight:600; }
+  .side .mk { width:16px; text-align:center; color:var(--done); font-weight:700; }
+  .side a.d { color:var(--muted); }
+  @media (max-width:700px) { .split { grid-template-columns:1fr; } .side { position:static; } }
+  /* tasks */
+  .tasks { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; margin-bottom:18px; }
+  .task { background:var(--card); border:2px solid var(--border); border-radius:10px; padding:12px; cursor:pointer; text-align:left; font-size:15px; font-weight:600; }
+  .task small { display:block; font-weight:normal; color:var(--muted); font-size:12px; margin-top:2px; }
+  .task.on { border-color:var(--accent); background:var(--soft); }
+  @media (max-width:700px) { .tasks { grid-template-columns:1fr 1fr; } }
 </style>
 </head>
 <body>
 
-<header>
-  <div class="wrap">
-    <h1>db-identity-platform-lab: setup guide</h1>
-    <div class="bar-row">
-      <div class="bar"><div class="fill" id="fill"></div></div>
-      <span id="count"></span>
-      <button id="reset">Reset</button>
-    </div>
+
+<header><div class="wrap">
+  <h1>db-identity-platform-lab: setup guide</h1>
+  <div class="bar-row">
+    <div class="bar"><div class="fill" id="fill"></div></div>
+    <span id="count"></span>
+    <button id="reset">Reset</button>
   </div>
-</header>
+</div></header>
 
-<main class="wrap">
-
-  <h2>Setup</h2>
-
-  <div class="step" data-id="get-code">
-    <div class="head"><input type="checkbox"><span class="title">1. Get the code</span></div>
-    <div class="body">
-      <p class="where">PowerShell, in the folder where you want the project</p>
-      <div class="cmd"><code>git clone https://github.com/saptarshi-labs/db-identity-platform-lab.git</code><button class="copy">Copy</button></div>
-      <div class="cmd"><code>cd db-identity-platform-lab</code><button class="copy">Copy</button></div>
-      <p class="note">Run all the commands in the next steps from this folder, unless a step says otherwise.</p>
-    </div>
-  </div>
-
-  <div class="step" data-id="workstation">
-    <div class="head"><input type="checkbox"><span class="title">2. Set up the workstation</span></div>
-    <div class="body">
-      <p>Creates or picks your SSH key, saves your public IP for the access rule, sets the name prefix and project name used by every stack, signs in to Azure and sets the subscription Terraform uses.</p>
-      <p class="where">PowerShell, project folder</p>
-      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\setup\setup-workstation.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">New key: you choose the file name and whether to set a passphrase. Existing key: it lists the keys in your .ssh folder; type the number of the one to use, or the full path of a key stored elsewhere.</p>
-      <p class="note">Your public IP is saved in terraform\stacks\network\terraform.tfvars. You do not need to edit that file.</p>
-      <p class="note">Name prefix: 3 to 6 lowercase letters, added to every resource name (for example dipl gives dipl-rg-lab). Project name: press Enter to keep the default. Both are saved in terraform\common.tfvars. On later runs, press Enter to keep them. Change the prefix only when nothing is built; the script warns you and asks for yes.</p>
-      <p class="note">When it finishes, open a new PowerShell window before running Terraform.</p>
-    </div>
-  </div>
-
-  <div class="step" data-id="tfstate">
-    <div class="head"><input type="checkbox"><span class="title">3. Set up the Terraform state storage</span></div>
-    <div class="body">
-      <p>A place in Azure where Terraform keeps track of what it creates. Done only once. Run step 2 first; this step uses the name prefix from it.</p>
-      <p class="where">PowerShell, project folder</p>
-      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\setup\create-tfstate.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">Type 1 to create new storage, or 2 to use storage you already have.</p>
-      <p class="note">1 = new: it asks for the Azure region, a storage account name and the resource group (press Enter for dipl-rg-tfstate). The account name must be lowercase letters and digits only, 3 to 24 characters, unique across Azure. For example, use <span class="ph">abctfstate1234</span>, not abc_tfstate_1234.</p>
-      <p class="note">2 = existing: it asks for the resource group, storage account and container (press Enter for tfstate), then checks they exist and that you can read them. It changes nothing on that account. You need the Storage Blob Data Contributor role on it.</p>
-      <p class="note">Both options create backend.hcl in each stack folder. The state files are named after your prefix, for example dipl-network.tfstate, so they do not clash with other projects in the same storage.</p>
-      <p class="note">The script stops at the first step that fails and prints which step it was. The Azure error just above that line is the reason.</p>
-      <p class="note">If it stops at the container step with an access error, wait two minutes and run the script again with the same answers. The earlier steps are safe to repeat.</p>
-    </div>
-  </div>
-
-  <div class="step" data-id="tfstate-check">
-    <div class="head"><input type="checkbox"><span class="title">4. Check the state storage</span></div>
-    <div class="body">
-      <p class="where">PowerShell, project folder</p>
-      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\setup\validate-tfstate.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">Type the same resource group, storage account and container as in step 3. Each check shows what is expected and what was found, including both backend.hcl files. They should match.</p>
-      <p class="note">With existing storage, the settings and lock checks may differ; that is the account's own setup. The container and backend.hcl checks are the ones that matter.</p>
-    </div>
-  </div>
-
-  <h2>Network</h2>
-
-  <div class="step" data-id="network">
-    <div class="head"><input type="checkbox"><span class="title">5. Build the network</span></div>
-    <div class="body">
-      <p>Creates the resource group, the networks in both regions, their firewalls and the link between them.</p>
-      <p class="where">PowerShell, project folder</p>
-      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\ops\lab-deploy.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">Type 1 for Build, then network.</p>
-      <p class="note">It asks for the network settings. Press Enter to keep the value in brackets, or type your own. They are saved in terraform\stacks\network\network.tfvars. On later builds it asks whether to keep that file: press Enter to keep it, or type new to change it.</p>
-      <p class="note">It shows the plan and asks before creating anything. Read the plan, then type y.</p>
-      <p class="note">At the end it checks the result. Every check should show PASS, and the last line should show 0 failed.</p>
-      <p class="note">If check 4 (admin rule has your current IP) fails, your public IP has changed. Fix it with lab-vm.ps1 option 2 (see Day to day below).</p>
-      <p class="note">The NAT Gateway is billed for every hour it exists, even when no VM is running.</p>
-    </div>
-  </div>
-
-  <h2>Environments</h2>
-
-  <div class="step" data-id="pipeline">
-    <div class="head"><input type="checkbox"><span class="title">6. Build the pipeline VM</span></div>
-    <div class="body">
-      <p>Creates the Pipeline VM in the network from step 5. It is the only VM with a public IP; the others are reached through it.</p>
-      <p class="where">PowerShell, project folder</p>
-      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\ops\lab-deploy.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">Type 1 for Build, then environments, then pipeline.</p>
-      <p class="note">It asks for the VM settings (user name, size, zone, private IP, shutdown time). Press Enter to keep the value in brackets. They are saved in terraform\stacks\environments\pipeline.tfvars. On later builds, press Enter to keep that file, or type new to change it.</p>
-      <p class="note">Read the plan, then type y. At the end it shows the VM name, its IPs and ssh_commands, then checks the result. Every check should show PASS.</p>
-      <p class="note">To connect, copy the command inside the quotes under ssh_commands and run it. To show it again later, run these in terraform\stacks\environments:</p>
-      <div class="cmd"><code>terraform workspace select pipeline</code><button class="copy">Copy</button></div>
-      <div class="cmd"><code>terraform output ssh_commands</code><button class="copy">Copy</button></div>
-      <p class="note">The VM stops itself every night at the shutdown time. Start it again with lab-vm.ps1 option 1.</p>
-    </div>
-  </div>
-
-  <h2>Day to day</h2>
-
-  <div class="step" data-id="daily">
-    <div class="head"><span class="title">Lab VM tasks and IP changes</span></div>
-    <div class="body">
-      <p class="where">PowerShell, project folder</p>
-      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\ops\lab-vm.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">2 = Source IP update. Use it when your public IP changes, for example after a router restart, or when SSH to the lab stops connecting. It compares your IP with the rule in Azure, shows the plan, and asks y or n. The rule and terraform.tfvars are updated only after the change succeeds.</p>
-      <p class="note">0 = Stop VM and 1 = Start VM. It lists the lab resource groups, then the VMs in the one you pick with their current state. Type the VM numbers separated by commas, or all. Stopped VMs are not billed for compute.</p>
-      <p class="note">3 = Exit.</p>
-      <p>To change the network or VM settings without building (lab-deploy.ps1 also asks on every build):</p>
-      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\setup\set-lab-config.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">Type new for the file you want to change. If the lab is already built, changing regions or address ranges makes Terraform delete and recreate the network.</p>
-    </div>
-  </div>
-
-  <h2>Removing the lab</h2>
-
-  <div class="step" data-id="pipeline-remove">
-    <div class="head"><input type="checkbox"><span class="title">7. Remove the pipeline VM</span></div>
-    <div class="body">
-      <p>Deletes the Pipeline VM and its disk, network card and public IP. Do this before removing the network.</p>
-      <p class="where">PowerShell, project folder</p>
-      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\ops\lab-deploy.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">Type 2 for Remove, then environments, then pipeline. Terraform lists what will be deleted; type yes. Every check at the end should show PASS.</p>
-    </div>
-  </div>
-
-  <div class="step" data-id="network-remove">
-    <div class="head"><input type="checkbox"><span class="title">8. Remove the network</span></div>
-    <div class="body">
-      <p>Deletes everything the network step created, so nothing keeps costing money.</p>
-      <p class="where">PowerShell, project folder</p>
-      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\ops\lab-deploy.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">Type 2 for Remove, then network. If any VMs still exist, it lists them and stops; remove them first (step 7).</p>
-      <p class="note">Terraform lists what will be deleted; type yes. Every check at the end should show PASS. If something is left, the script lists it and offers to delete it; type delete to confirm.</p>
-      <p class="note">Azure creates NetworkWatcherRG by itself the first time a network is built in a region, and it is shared by every network in the subscription. The script explains why it was kept, lists any networks still using it, and asks whether to delete it: 1 = Yes, 0 = No.</p>
-    </div>
-  </div>
-
-  <div class="step" data-id="teardown">
-    <div class="head"><span class="title">Remove the state storage</span></div>
-    <div class="body">
-      <p>Only at the very end, after the VMs (step 7), the network (step 8) and anything else in the lab have been deleted. Without the state storage, Terraform loses track of anything still running.</p>
-      <p class="where">PowerShell, project folder</p>
-      <div class="cmd"><code>powershell -ExecutionPolicy Bypass -File .\scripts\setup\delete-tfstate.ps1</code><button class="copy">Copy</button></div>
-      <p class="note">Type the resource group from step 3 (press Enter for dipl-rg-tfstate).</p>
-      <p class="note">If step 3 created the storage (option 1), it deletes the whole resource group. Type delete when asked. This cannot be undone.</p>
-      <p class="note">If you used existing storage (option 2), it never deletes the group or the account. It lists only this lab's state files (starting with your prefix) and deletes those after you type delete.</p>
-      <p class="note">To build again later, start from step 3.</p>
-      <p>With option 1, check the subscription is empty (prints nothing when it is):</p>
-      <div class="cmd"><code>az group list --query "[].name" -o tsv</code><button class="copy">Copy</button></div>
-    </div>
-  </div>
-
-  <h2>Reference</h2>
-
-  <div class="step" data-id="manual">
-    <div class="head"><span class="title">If something fails</span></div>
-    <div class="body">
-      <p class="note">lab-deploy.ps1 stops at the first failed step and prints "Failed at:" with the step name. The Terraform error just above it is the reason.</p>
-      <p class="note">If it stopped during apply or destroy, run it again with the same answers. Terraform continues from where it stopped.</p>
-      <p class="note">"Error acquiring the state lock": a previous run was cut off. In the stack folder, run the command below with the Lock ID from the error, then try again. Only do this when no other Terraform run is active.</p>
-      <div class="cmd"><code>terraform force-unlock <span class="ph">&lt;Lock ID&gt;</span></code><button class="copy">Copy</button></div>
-      <p class="note">"already exists": Azure created a resource that Terraform did not record. Delete that resource in Azure, then run the build again.</p>
-    </div>
-  </div>
-
-  <div class="step" data-id="manual-cmds">
-    <div class="head"><span class="title">Manual commands (what lab-deploy.ps1 runs)</span></div>
-    <div class="body">
-      <p>Network, in terraform\stacks\network:</p>
-      <div class="cmd"><code>terraform init -reconfigure "-backend-config=backend.hcl"</code><button class="copy">Copy</button></div>
-      <div class="cmd"><code>terraform plan "-var-file=..\..\common.tfvars" "-var-file=network.tfvars" "-out=tfplan"</code><button class="copy">Copy</button></div>
-      <div class="cmd"><code>terraform apply tfplan</code><button class="copy">Copy</button></div>
-      <div class="cmd"><code>terraform destroy "-var-file=..\..\common.tfvars" "-var-file=network.tfvars"</code><button class="copy">Copy</button></div>
-      <p>Pipeline VM, in terraform\stacks\environments:</p>
-      <div class="cmd"><code>terraform init -reconfigure "-backend-config=backend.hcl"</code><button class="copy">Copy</button></div>
-      <div class="cmd"><code>terraform workspace select -or-create pipeline</code><button class="copy">Copy</button></div>
-      <div class="cmd"><code>terraform plan "-var-file=..\..\common.tfvars" "-var-file=pipeline.tfvars" "-out=tfplan"</code><button class="copy">Copy</button></div>
-      <div class="cmd"><code>terraform apply tfplan</code><button class="copy">Copy</button></div>
-      <div class="cmd"><code>terraform destroy "-var-file=..\..\common.tfvars" "-var-file=pipeline.tfvars"</code><button class="copy">Copy</button></div>
-      <p class="note">Keep the quotes around the -backend-config and -var-file arguments. Without them PowerShell splits the argument at the dot and Terraform reports "Too many command line arguments".</p>
-    </div>
-  </div>
-
-</main>
+<main class="wrap"><div id="view"></div></main>
 
 <script>
+  var DATA = {"steps": [{"id": "get-code", "sec": "Setup", "num": 1, "title": "Get the code", "purpose": "Download the project to your laptop.", "time": "1 min", "run": ["git clone https://github.com/saptarshi-labs/db-identity-platform-lab.git", "cd db-identity-platform-lab"], "rows": [], "done": "you are in the project folder.", "more": ["Run every command in this guide from this folder, in PowerShell."]}, {"id": "workstation", "sec": "Setup", "num": 2, "title": "Set up the workstation", "purpose": "Picks your SSH key, saves your public IP, sets the name prefix and signs in to Azure.", "time": "5 min", "run": ["powershell -ExecutionPolicy Bypass -File .\\scripts\\setup\\setup-workstation.ps1"], "rows": [["SSH key", "New: a file name and a passphrase if you want one. Existing: the number of the key"], ["Name prefix", "3 to 6 small letters, for example <code>dipl</code>"], ["Project name", "Enter"]], "done": "the script finishes. Then open a new PowerShell window.", "more": ["The prefix is added to every resource name, for example dipl-rg-lab. Change it only when nothing is built."]}, {"id": "tfstate", "sec": "Setup", "num": 3, "title": "Create the Terraform state storage", "purpose": "Where Terraform keeps track of what it builds. Done once.", "time": "3 min", "run": ["powershell -ExecutionPolicy Bypass -File .\\scripts\\setup\\create-tfstate.ps1"], "rows": [["New or existing storage", "<code>1</code>"], ["Azure region", "Enter"], ["Storage account name", "Small letters and digits, unique in Azure, for example <span class=\"ph\">abctfstate1234</span>"], ["Resource group", "Enter"]], "done": "it shows \"Written to ... backend.hcl\" for network and environments.", "more": ["If it stops at the container step with an access error, wait two minutes and run it again with the same answers."]}, {"id": "tfstate-check", "sec": "Setup", "num": 4, "title": "Check the state storage", "purpose": "Confirms the storage and both backend files are right.", "time": "1 min", "run": ["powershell -ExecutionPolicy Bypass -File .\\scripts\\setup\\validate-tfstate.ps1"], "rows": [["Resource group, storage account, container", "Enter for each"]], "done": "every \"found\" value matches the \"expected\" one.", "more": []}, {"id": "network", "sec": "Network", "num": 5, "title": "Build the network", "purpose": "Resource group, network, subnets with firewall rules, and internet access (NAT).", "time": "5 min", "run": ["powershell -ExecutionPolicy Bypass -File .\\scripts\\ops\\lab-deploy.ps1"], "rows": [["Build or Remove", "<code>1</code>"], ["Stack", "<code>network</code>"], ["network.tfvars exists", "Enter (first time: Enter for each setting)"], ["Include the DR region?", "Enter (no)"], ["DNS servers", "Enter (Azure DNS)"], ["Apply this plan?", "<code>y</code>"]], "done": "every check shows PASS.", "more": ["If check 4 fails, your public IP has changed. Use \"Fix my IP\".", "The NAT Gateway is billed every hour it exists."]}, {"id": "pipeline", "sec": "Environments", "num": 6, "title": "Build the Pipeline VM", "purpose": "The only VM with a public IP. Installs Ansible, Docker and the Azure CLI.", "time": "15 min", "run": ["powershell -ExecutionPolicy Bypass -File .\\scripts\\ops\\lab-deploy.ps1"], "rows": [["Build or Remove", "<code>1</code>"], ["Stack", "<code>environments</code>"], ["Workspace", "<code>pipeline</code>"], ["Settings", "Enter"], ["Apply this plan?", "<code>y</code>"]], "done": "every check shows PASS, including the Ansible key check.", "more": ["After the apply it waits for first boot, then copies the Ansible public key to your .ssh folder."]}, {"id": "identity", "sec": "Environments", "num": 7, "title": "Build the domain controller", "purpose": "The Windows Server VM that becomes AD.", "time": "10 min", "run": ["powershell -ExecutionPolicy Bypass -File .\\scripts\\ops\\lab-deploy.ps1"], "rows": [["Build or Remove", "<code>1</code>"], ["Stack", "<code>environments</code>"], ["Workspace", "<code>identity</code>"], ["Settings", "Enter"], ["Windows admin password (twice)", "Same as <code>vault_ad_admin_password</code>"], ["Apply this plan?", "<code>y</code>"]], "done": "every check shows PASS.", "more": ["Azure needs 12 characters or more, with three of: capitals, small letters, numbers, symbols.", "Removing this workspace asks for the password again."]}, {"id": "dev", "sec": "Environments", "num": 8, "title": "Build the Dev server", "purpose": "One server for all four databases and FixIt.", "time": "10 min", "run": ["powershell -ExecutionPolicy Bypass -File .\\scripts\\ops\\lab-deploy.ps1"], "rows": [["Build or Remove", "<code>1</code>"], ["Stack", "<code>environments</code>"], ["Workspace", "<code>dev</code>"], ["Settings", "Enter"], ["Apply this plan?", "<code>y</code>"]], "done": "every check shows PASS.", "more": []}, {"id": "uat", "sec": "Environments", "num": 9, "title": "Build UAT", "purpose": "App server, monitoring, database nodes and the PostgreSQL load balancer.", "time": "20 min", "run": ["powershell -ExecutionPolicy Bypass -File .\\scripts\\ops\\lab-deploy.ps1"], "rows": [["Build or Remove", "<code>1</code>"], ["Stack", "<code>environments</code>"], ["Workspace", "<code>uat</code>"], ["Settings", "Enter"], ["Include the DR database nodes?", "Enter (no)"], ["Apply this plan?", "<code>y</code>"]], "done": "every check shows PASS.", "more": ["The most expensive workspace. Build it only when needed, and stop the VMs between sessions."]}, {"id": "dns", "sec": "Domain", "num": 10, "title": "Point DNS to the domain controller", "purpose": "Every VM then uses AD for DNS. Do this after Ansible has set up AD.", "time": "5 min", "run": ["powershell -ExecutionPolicy Bypass -File .\\scripts\\ops\\lab-deploy.ps1"], "rows": [["Build or Remove", "<code>1</code>"], ["Stack", "<code>network</code>"], ["network.tfvars exists", "<code>new</code>"], ["Network settings", "Enter for each"], ["DNS servers", "<code>10.20.3.10</code>"], ["Apply this plan?", "<code>y</code>"]], "done": "the plan changes only the DNS servers, and every check shows PASS.", "more": ["Restart the Linux VMs afterwards so they pick up the new DNS."]}, {"id": "daily", "sec": "Day to day", "num": null, "title": "Start or stop the lab VMs", "purpose": "Stopped VMs are not billed for compute.", "time": "1 min", "run": ["powershell -ExecutionPolicy Bypass -File .\\scripts\\ops\\lab-vm.ps1"], "rows": [["Choose", "<code>0</code> to stop or <code>1</code> to start"], ["VMs", "Numbers from the list, or <code>all</code>"]], "done": "the VMs show the state you asked for.", "more": ["Start the domain controller before the Linux VMs."]}, {"id": "fixip", "sec": "Day to day", "num": null, "title": "Fix my IP", "purpose": "When SSH to the Pipeline VM stops working, for example after a router restart.", "time": "2 min", "run": ["powershell -ExecutionPolicy Bypass -File .\\scripts\\ops\\lab-vm.ps1"], "rows": [["Choose", "<code>2</code> (Source IP update)"]], "done": "you can SSH to the Pipeline VM again.", "more": []}, {"id": "pipeline-remove", "sec": "Remove", "num": 11, "title": "Remove the environments", "purpose": "Deletes the VMs and their disks, one workspace at a time.", "time": "5 min each", "run": ["powershell -ExecutionPolicy Bypass -File .\\scripts\\ops\\lab-deploy.ps1"], "rows": [["Build or Remove", "<code>2</code>"], ["Stack", "<code>environments</code>"], ["Workspace", "In order: <code>uat</code>, <code>dev</code>, <code>identity</code>, <code>pipeline</code>"], ["Windows admin password (identity only)", "Same as when you built it"], ["Delete?", "<code>yes</code>"]], "done": "every check shows PASS for each workspace.", "more": []}, {"id": "network-remove", "sec": "Remove", "num": 12, "title": "Remove the network", "purpose": "Deletes everything the network step built.", "time": "5 min", "run": ["powershell -ExecutionPolicy Bypass -File .\\scripts\\ops\\lab-deploy.ps1"], "rows": [["Build or Remove", "<code>2</code>"], ["Stack", "<code>network</code>"], ["Delete?", "<code>yes</code>"], ["Leftovers found", "<code>delete</code>"], ["Delete NetworkWatcherRG?", "<code>0</code> keep or <code>1</code> delete"]], "done": "every check shows PASS.", "more": ["If any VMs still exist, it stops. Remove the environments first."]}, {"id": "teardown", "sec": "Remove", "num": 13, "title": "Remove the state storage", "purpose": "Only at the very end, after everything else is removed.", "time": "2 min", "run": ["powershell -ExecutionPolicy Bypass -File .\\scripts\\setup\\delete-tfstate.ps1"], "rows": [["Resource group", "Enter"], ["Confirm", "<code>delete</code>"]], "done": "<code>az group list -o table</code> shows nothing.", "more": ["This cannot be undone. To build again later, start from step 3."]}], "tasks": [["build", "Build the lab", ["get-code", "workstation", "tfstate", "tfstate-check", "network", "pipeline", "identity", "dev", "uat", "dns"]], ["daily", "Start or stop VMs", ["daily"]], ["fixip", "Fix my IP", ["fixip"]], ["remove", "Remove everything", ["pipeline-remove", "network-remove", "teardown"]]], "fails": ["lab-deploy.ps1 stops at the first failed step and prints \"Failed at:\". The error just above it is the reason.", "If it stopped during apply or destroy, run it again with the same answers. Terraform carries on from where it stopped.", "\"Error acquiring the state lock\": a run was cut off. Run <code>terraform force-unlock &lt;Lock ID&gt;</code> in the stack folder, only when nothing else is running.", "\"already exists\": Azure has something Terraform did not record. Delete it in Azure, then build again."]};
+  var steps = DATA.steps;
+  var byId = {};
+  steps.forEach(function (s) { byId[s.id] = s; });
   var key = "dipl-setup-guide";
   var saved = {};
-  try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch (e) { saved = {}; }
+  try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch (e) {}
+  var state = { sel: "get-code", task: "build" };
+  // Repeatable jobs, never ticked
+  var REPEAT = { daily: true, fixip: true };
 
-  var steps = document.querySelectorAll(".step");
-  var boxes = document.querySelectorAll(".step input[type=checkbox]");
+  function save() { try { localStorage.setItem(key, JSON.stringify(saved)); } catch (e) {} }
+  function isDone(id) { return !!saved[id]; }
+  function toggle(id, v) { saved[id] = (v === undefined) ? !saved[id] : v; save(); render(); }
 
-  function save() {
-    try { localStorage.setItem(key, JSON.stringify(saved)); } catch (e) {}
+  function numBadge(s) { return s.num ? '<span class="num">' + s.num + '</span>' : ''; }
+  function runBlock(s) {
+    return '<div class="label">Run</div>' + s.run.map(function (r) {
+      return '<div class="cmd"><code>' + r + '</code><button class="copy">Copy</button></div>';
+    }).join('');
+  }
+  function askTable(s) {
+    if (!s.rows.length) return '';
+    return '<table><thead><tr><th>When asked</th><th>Type</th></tr></thead><tbody>' +
+      s.rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>'; }).join('') + '</tbody></table>';
+  }
+  function moreBlock(s) {
+    if (!s.more.length) return '';
+    return '<details><summary>More detail</summary>' + s.more.map(function (m) { return '<p>' + m + '</p>'; }).join('') + '</details>';
+  }
+  function card(s, opts) {
+    opts = opts || {};
+    var box = opts.box ? '<input type="checkbox" data-tick="' + s.id + '"' + (isDone(s.id) ? ' checked' : '') + '>' : '';
+    var body = runBlock(s) + askTable(s);
+    return '<div class="card' + (isDone(s.id) ? ' isdone' : '') + '"><h3>' + box + numBadge(s) +
+      '<span class="t">' + s.title + '</span><span class="time">' + s.time + '</span></h3>' +
+      '<p class="purpose">' + s.purpose + '</p>' + body +
+      '<p class="doneline"><b>Done when:</b> ' + s.done + '</p>' + moreBlock(s) + (opts.extra || '') + '</div>';
+  }
+  function failsBlock() {
+    return '<div class="fails"><b>If something fails</b><ul>' + DATA.fails.map(function (f) { return '<li>' + f + '</li>'; }).join('') + '</ul></div>';
   }
 
-  function update() {
-    var done = 0;
-    boxes.forEach(function (box) { if (box.checked) done++; });
-    var pct = Math.round(done / boxes.length * 100);
-    var fill = document.getElementById("fill");
-    fill.style.width = pct + "%";
-    fill.classList.toggle("full", pct === 100);
-    document.getElementById("count").textContent = done + " of " + boxes.length + " steps done (" + pct + "%)";
-  }
-
-  steps.forEach(function (step) {
-    var box = step.querySelector("input[type=checkbox]");
-    var head = step.querySelector(".head");
-    if (box) {
-      box.checked = !!saved[step.dataset.id];
-      step.classList.toggle("done", box.checked);
-      box.addEventListener("click", function (e) {
-        e.stopPropagation();
-        saved[step.dataset.id] = box.checked;
-        step.classList.toggle("done", box.checked);
-        step.classList.remove("open");
-        save();
-        update();
-      });
-    }
-    head.addEventListener("click", function () { step.classList.toggle("open"); });
-  });
-
-  document.querySelectorAll(".copy").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      var text = btn.previousElementSibling.innerText;
-      navigator.clipboard.writeText(text).then(function () {
-        btn.textContent = "Copied";
-        setTimeout(function () { btn.textContent = "Copy"; }, 1200);
-      });
+  function sidebar(list, selId) {
+    var html = '<div class="side">', grp = '';
+    list.forEach(function (s) {
+      if (s.sec !== grp) { grp = s.sec; html += '<div class="grp">' + grp + '</div>'; }
+      html += '<a data-sel="' + s.id + '" class="' + (s.id === selId ? 'cur ' : '') + (isDone(s.id) ? 'd' : '') + '">' +
+        '<span class="mk">' + (isDone(s.id) && !REPEAT[s.id] ? '&#10003;' : (s.num || '&bull;')) + '</span>' + s.title + '</a>';
     });
+    return html + '</div>';
+  }
+  function markButtons(s, list) {
+    var i = list.indexOf(s), next = list[i + 1];
+    return '<div class="nav"><button data-mark="' + s.id + '">' + (isDone(s.id) ? 'Mark not done' : 'Mark done') + '</button>' +
+      (next ? '<button class="primary" data-go="' + next.id + '" data-mark2="' + s.id + '">Done, next: ' + next.title + '</button>' : '') + '</div>';
+  }
+  function taskTiles() {
+    return '<div class="tasks">' + DATA.tasks.map(function (t) {
+      var ids = t[2], d = ids.filter(isDone).length;
+      return '<button class="task' + (state.task === t[0] ? ' on' : '') + '" data-task="' + t[0] + '">' + t[1] +
+        '<small>' + ids.length + ' step' + (ids.length > 1 ? 's' : '') + (REPEAT[ids[0]] ? ', any time' : ', ' + d + ' done') + '</small></button>';
+    }).join('') + '</div>';
+  }
+  function taskSteps() {
+    var t = DATA.tasks.filter(function (x) { return x[0] === state.task; })[0];
+    return t[2].map(function (id) { return byId[id]; });
+  }
+
+  function render() {
+    var list = taskSteps();
+    if (list.map(function (x) { return x.id; }).indexOf(state.sel) < 0) state.sel = list[0].id;
+    var s = byId[state.sel];
+    var extra = REPEAT[s.id] ? '' : markButtons(s, list);
+    document.getElementById("view").innerHTML = taskTiles() + '<div class="split">' + sidebar(list, s.id) +
+      '<div>' + card(s, { extra: extra }) + failsBlock() + '</div></div>';
+
+    var counted = steps.filter(function (x) { return !REPEAT[x.id]; });
+    var done = counted.filter(function (x) { return isDone(x.id); }).length;
+    document.getElementById("fill").style.width = Math.round(done / counted.length * 100) + "%";
+    document.getElementById("count").textContent = done + " of " + counted.length + " steps done";
+  }
+
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest("button, a, .dot, input");
+    if (!t) return;
+    var d = t.dataset;
+    if (d.sel) { state.sel = d.sel; }
+    else if (d.mark) { toggle(d.mark); return; }
+    else if (d.go) { saved[d.mark2] = true; save(); state.sel = d.go; }
+    else if (d.task) { state.task = d.task; state.sel = taskSteps()[0].id; }
+    else if (d.tick) { toggle(d.tick, t.checked); return; }
+    else if (t.classList.contains("copy")) {
+      var text = t.previousElementSibling.innerText;
+      navigator.clipboard.writeText(text).then(function () { t.textContent = "Copied"; setTimeout(function () { t.textContent = "Copy"; }, 1200); });
+      return;
+    }
+    else if (t.id === "reset") { saved = {}; save(); }
+    else return;
+    render();
+    if (d.go) window.scrollTo(0, 0);
   });
 
-  document.getElementById("reset").addEventListener("click", function () {
-    saved = {};
-    save();
-    steps.forEach(function (step) { step.classList.remove("done", "open"); });
-    boxes.forEach(function (box) { box.checked = false; });
-    update();
-  });
-
-  update();
+  render();
 </script>
-
 </body>
 </html>

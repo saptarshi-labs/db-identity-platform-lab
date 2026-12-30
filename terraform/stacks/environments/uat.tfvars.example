@@ -1,0 +1,66 @@
+# Default settings for uat.tfvars.
+
+# Login user for the VMs
+admin_username = "labadmin"
+
+# Ansible public key of the Pipeline VM, copied to the laptop
+ansible_public_key_path = "<path to the Ansible public key on the laptop>"
+
+# Ubuntu 22.04
+image = {
+  publisher = "Canonical"
+  offer     = "0001-com-ubuntu-server-jammy"
+  sku       = "22_04-lts-gen2"
+  version   = "latest"
+}
+
+# OS disk
+os_disk = {
+  size_gb              = 30
+  storage_account_type = "StandardSSD_LRS"
+}
+
+# Data disk type
+data_disk_type = "StandardSSD_LRS"
+
+# Stop the VMs every night at this time
+auto_shutdown = {
+  enabled  = true
+  time     = "0100"
+  timezone = "India Standard Time"
+}
+
+# App, monitoring and database nodes; zones 1 and 2 in ci, DR nodes in si (no zones); LUN 0 = /data, LUN 1 = /logs
+vms = {
+  app    = { region = "ci", subnet = "uat-app", zone = "1", size = "Standard_D2s_v5", private_ip = "10.20.4.10", public_ip = false, role = "base", data_disks = {} }
+  mon    = { region = "ci", subnet = "uat-app", zone = "2", size = "Standard_B2s_v2", private_ip = "10.20.4.20", public_ip = false, role = "base", data_disks = { data = { lun = 0, size_gb = 64, caching = "ReadOnly" }, logs = { lun = 1, size_gb = 16, caching = "None" } } }
+  mongo1 = { region = "ci", subnet = "uat-db", zone = "1", size = "Standard_D2s_v5", private_ip = "10.20.5.11", public_ip = false, role = "base", data_disks = { data = { lun = 0, size_gb = 64, caching = "ReadOnly" }, logs = { lun = 1, size_gb = 32, caching = "None" } } }
+  mongo2 = { region = "ci", subnet = "uat-db", zone = "2", size = "Standard_D2s_v5", private_ip = "10.20.5.12", public_ip = false, role = "base", data_disks = { data = { lun = 0, size_gb = 64, caching = "ReadOnly" }, logs = { lun = 1, size_gb = 32, caching = "None" } } }
+  mongo3 = { region = "si", subnet = "uat-db-dr", zone = null, size = "Standard_D2s_v5", private_ip = "10.21.1.11", public_ip = false, role = "base", data_disks = { data = { lun = 0, size_gb = 64, caching = "ReadOnly" }, logs = { lun = 1, size_gb = 32, caching = "None" } } }
+  pg1    = { region = "ci", subnet = "uat-db", zone = "1", size = "Standard_D2s_v5", private_ip = "10.20.5.21", public_ip = false, role = "base", data_disks = { data = { lun = 0, size_gb = 64, caching = "ReadOnly" }, logs = { lun = 1, size_gb = 32, caching = "None" } } }
+  pg2    = { region = "ci", subnet = "uat-db", zone = "2", size = "Standard_D2s_v5", private_ip = "10.20.5.22", public_ip = false, role = "base", data_disks = { data = { lun = 0, size_gb = 64, caching = "ReadOnly" }, logs = { lun = 1, size_gb = 32, caching = "None" } } }
+  pg3    = { region = "si", subnet = "uat-db-dr", zone = null, size = "Standard_D2s_v5", private_ip = "10.21.1.21", public_ip = false, role = "base", data_disks = { data = { lun = 0, size_gb = 64, caching = "ReadOnly" }, logs = { lun = 1, size_gb = 32, caching = "None" } } }
+  neo1   = { region = "ci", subnet = "uat-db", zone = "1", size = "Standard_D2s_v5", private_ip = "10.20.5.31", public_ip = false, role = "base", data_disks = { data = { lun = 0, size_gb = 64, caching = "ReadOnly" }, logs = { lun = 1, size_gb = 32, caching = "None" } } }
+  neo2   = { region = "ci", subnet = "uat-db", zone = "2", size = "Standard_D2s_v5", private_ip = "10.20.5.32", public_ip = false, role = "base", data_disks = { data = { lun = 0, size_gb = 64, caching = "ReadOnly" }, logs = { lun = 1, size_gb = 32, caching = "None" } } }
+  neo3   = { region = "si", subnet = "uat-db-dr", zone = null, size = "Standard_D2s_v5", private_ip = "10.21.1.31", public_ip = false, role = "base", data_disks = { data = { lun = 0, size_gb = 64, caching = "ReadOnly" }, logs = { lun = 1, size_gb = 32, caching = "None" } } }
+  redis1 = { region = "ci", subnet = "uat-db", zone = "1", size = "Standard_D2s_v5", private_ip = "10.20.5.41", public_ip = false, role = "base", data_disks = { data = { lun = 0, size_gb = 64, caching = "ReadOnly" }, logs = { lun = 1, size_gb = 32, caching = "None" } } }
+  redis2 = { region = "ci", subnet = "uat-db", zone = "2", size = "Standard_D2s_v5", private_ip = "10.20.5.42", public_ip = false, role = "base", data_disks = { data = { lun = 0, size_gb = 64, caching = "ReadOnly" }, logs = { lun = 1, size_gb = 32, caching = "None" } } }
+  redis3 = { region = "si", subnet = "uat-db-dr", zone = null, size = "Standard_D2s_v5", private_ip = "10.21.1.41", public_ip = false, role = "base", data_disks = { data = { lun = 0, size_gb = 64, caching = "ReadOnly" }, logs = { lun = 1, size_gb = 32, caching = "None" } } }
+}
+
+# No Windows VMs
+windows_vms = {}
+
+# PostgreSQL load balancer: sends traffic to whichever of pg1, pg2 Patroni reports as primary
+load_balancers = {
+  pg = {
+    region     = "ci"
+    subnet     = "uat-db"
+    private_ip = "10.20.5.100"
+    zones      = ["1", "2", "3"]
+    port       = 5432
+    probe_port = 8008
+    probe_path = "/primary"
+    backends   = ["pg1", "pg2"]
+  }
+}

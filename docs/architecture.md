@@ -29,11 +29,14 @@ The repository is tagged at the end of each phase (`phase-1`, `phase-2`, `phase-
 | Environment | Purpose | Runs |
 |---|---|---|
 | Pipeline | Control machine for everything else | Ansible, Docker image builds, deployments, database client tools |
+| Identity | Shared by every other environment | Domain controller now, Vault later |
 | Dev | Day-to-day development of the application | The application and all four databases on one server |
-| UAT | Production-like environment | Domain controller, Vault, application server, monitoring, and a 3-node cluster for each database |
+| UAT | Production-like environment | Application server, monitoring, a 3-node cluster for each database, and a load balancer for PostgreSQL |
 | DR | Disaster recovery | The third node of each UAT cluster, in a second region |
 
-Each environment is a Terraform workspace with its own state, built from the same code. Values come from variable files only.
+The network is one Terraform stack. Each environment above is a workspace of the `environments` stack, with its own state and its own `.tfvars` file, written by `set-lab-config.ps1`. Identity is separate from UAT, so UAT can be removed to save money without removing AD.
+
+**Build order:** network, pipeline, identity, then dev and UAT. The second DNS phase (section 3) follows once the domain controller is set up.
 
 ## 3. Regions and network
 
@@ -42,7 +45,8 @@ Each environment is a Terraform workspace with its own state, built from the sam
 | Main region | Central India, using 2 availability zones |
 | DR region | South India |
 | Connection between regions | VNet peering in both directions |
-| Outbound internet for private VMs | NAT Gateway in Central India. South India gets one when the DR nodes are built (`nat_gateway_enabled` in `network.tfvars`), because new Azure VMs have no default internet access |
+| Outbound internet for private VMs | NAT Gateway in each region in use, because new Azure VMs have no default internet access |
+| DR region in the network | Optional: `set-lab-config.ps1` asks whether to include it. It is added, with its NAT Gateway and the peering, when the DR nodes are built |
 | Public IP | Pipeline VM only. SSH allowed from one laptop IP, kept as a Terraform variable |
 | Access to other VMs | Through the Pipeline VM, over private IPs |
 
@@ -59,7 +63,17 @@ Each environment is a Terraform workspace with its own state, built from the sam
 
 Dev and UAT sit in separate subnets, so their firewall rules can differ.
 
-Each subnet has its own network security group. Until the UAT database nodes are built, Azure's default rule allows all traffic inside the network and across the peering. The rules that open database ports only from `uat-app`, `mgmt` and between database nodes are added at that stage, through `inbound_rules` in `network.tfvars`. Until then, the open internal network is itself a finding for discovery cycle 1.
+Each subnet has its own network security group. Each one allows only the traffic its servers need, then denies all other traffic from inside the network (priority 4000, source `VirtualNetwork`). The deny rule does not affect the load balancer's health checks, which come from Azure's own address.
+
+| Subnet | Allowed in |
+|---|---|
+| `mgmt` | SSH from the laptop's IP only |
+| `identity` | AD ports (TCP and UDP) from all lab networks; SSH from `mgmt` |
+| `dev` | SSH and database ports from `mgmt` |
+| `uat-app` | SSH, web (80, 443) and Grafana (3000) from `mgmt` |
+| `uat-db`, `uat-db-dr` | SSH from `mgmt`; database ports from `uat-app` and `mgmt`; cluster ports (Neo4j, Sentinel, Patroni 8008, etcd 2379-2380) between database nodes in both regions |
+
+Rules are set in `network.tfvars`, through `inbound_rules`.
 
 **DNS, in two phases:**
 
@@ -68,18 +82,21 @@ Each subnet has its own network security group. Until the UAT database nodes are
 
 ## 4. Servers
 
-| Server | Environment | Size | Placement | Baseline | Set up by Ansible roles |
+| Server | Workspace | Size | Subnet, IP | Baseline | Set up by Ansible roles |
 |---|---|---|---|---|---|
-| Pipeline VM | Pipeline | B2ls_v2 | Central India | `ubuntu-baseline.sh` (control) | `db_clients`, `ad_client`, `ad_join` |
-| Dev server | Dev | B2s_v2 | Central India | `ubuntu-baseline.sh` (base) | `common`, `ad_client`, `ad_join`, all four database roles, application |
-| Domain controller | UAT | B2s_v2 | Central India, static private IP | `windows-baseline.ps1` | `ad` |
-| Vault | UAT | B2ls_v2 | Central India | `ubuntu-baseline.sh` (base) | Vault role (later stage) |
-| Application server | UAT | D2s_v5 | Central India | `ubuntu-baseline.sh` (base) | `ad_client`, `ad_join`, application |
-| Monitoring | UAT | B2s_v2 | Central India | `ubuntu-baseline.sh` (base) | Prometheus and Grafana (later stage) |
-| Database nodes | UAT and DR | D2s_v5 | See section 5 | `ubuntu-baseline.sh` (base) | `common`, `ad_client`, `ad_join`, one database role each |
+| Pipeline VM | pipeline | B2ls_v2 | `mgmt`, 10.20.1.10, public IP | `ubuntu-baseline.sh` (control) | `db_clients`, `ad_client`, `ad_join` |
+| Domain controller (`dipl-dc`) | identity | B2s_v2 | `identity`, 10.20.3.10 | `windows-baseline.ps1` | `ad` |
+| Vault | identity | B2ls_v2 | `identity` | `ubuntu-baseline.sh` (base) | Vault role (later stage) |
+| Dev server | dev | B2s_v2 | `dev`, 10.20.2.10 | `ubuntu-baseline.sh` (base) | `common`, `ad_client`, `ad_join`, all four database roles, application |
+| Application server | uat | D2s_v5 | `uat-app`, 10.20.4.10 | `ubuntu-baseline.sh` (base) | `ad_client`, `ad_join`, application |
+| Monitoring | uat | B2s_v2 | `uat-app`, 10.20.4.20 | `ubuntu-baseline.sh` (base) | Prometheus and Grafana (later stage) |
+| Database nodes | uat | D2s_v5 | See section 5 | `ubuntu-baseline.sh` (base) | `common`, `ad_client`, `ad_join`, one database role each |
 
-- Every Linux VM runs Ubuntu 22.04 LTS, with a data disk and a log disk, and stops every night.
-- The domain controller uses a supported Windows Server image (the 2022 small-disk image used for testing is blocked after February 2027).
+- Every Linux VM runs Ubuntu 22.04 LTS and stops every night. Database servers and monitoring have a data disk (LUN 0, `/data`) and a log disk (LUN 1, `/logs`), which the `common` role finds by LUN.
+- The domain controller runs Windows Server 2025 Datacenter (`2025-datacenter-smalldisk-g2`) with a 64 GB OS disk.
+- **First boot:** Linux VMs run `ubuntu-baseline.sh` through cloud-init, with their role (`control` or `base`) set per VM. Windows VMs run `windows-baseline.ps1` through an Azure run command.
+- **SSH keys:** every VM accepts the laptop's key and the Pipeline VM's Ansible key. The Pipeline VM creates its Ansible key at first boot, and `lab-deploy.ps1` copies the public key to the laptop, so the workspaces built after it can use it.
+- **Windows admin password:** asked by `lab-deploy.ps1` with a hidden prompt, never stored in a file. It becomes the domain's `labadmin` password, so it matches `vault_ad_admin_password`.
 - The Pipeline VM's own inventory, `local.yml`, holds only the `control` group.
 
 ## 5. Database topology
@@ -90,14 +107,17 @@ Each subnet has its own network security group. Until the UAT database nodes are
 
 | Database | Node 1 | Node 2 | Node 3 | How clients connect |
 |---|---|---|---|---|
-| MongoDB 7.0 Enterprise | Central India, zone 1 | Central India, zone 2 | South India | Driver connects to the replica set and follows the primary |
-| PostgreSQL 16 | Primary, zone 1 | Standby, zone 2 | Standby, South India | Internal load balancer in front of the primary |
-| Neo4j 5.26 Enterprise | Zone 1 | Zone 2 | South India | Driver routing (`neo4j://`) |
-| Redis | Primary, zone 1 | Replica, zone 2 | Replica, South India | Redis Sentinel on each node finds the primary |
+| Database | Node 1 (zone 1) | Node 2 (zone 2) | Node 3 (South India) | How clients connect |
+|---|---|---|---|---|
+| MongoDB 7.0 Enterprise | `mongo1`, 10.20.5.11 | `mongo2`, 10.20.5.12 | `mongo3`, 10.21.1.11 | Driver connects to the replica set and follows the primary |
+| PostgreSQL 16 | `pg1`, 10.20.5.21 | `pg2`, 10.20.5.22 | `pg3`, 10.21.1.21 | Internal load balancer, 10.20.5.100 |
+| Neo4j 5.26 Enterprise | `neo1`, 10.20.5.31 | `neo2`, 10.20.5.32 | `neo3`, 10.21.1.31 | Driver routing (`neo4j://`) |
+| Redis | `redis1`, 10.20.5.41 | `redis2`, 10.20.5.42 | `redis3`, 10.21.1.41 | Redis Sentinel on each node finds the primary |
 
-- The South India nodes are the DR copy. For MongoDB, the DR member has priority 0, so it never becomes primary on its own.
+- The South India nodes are the DR copy, and are only built when the DR region is included. For MongoDB, the DR member has priority 0, so it never becomes primary on its own.
+- **PostgreSQL failover uses Patroni,** with etcd on the three PostgreSQL nodes to agree on the leader. Patroni's own superuser and replication accounts are local accounts, so discovery cycle 1 lists them too.
+- **The load balancer** asks each node's Patroni (`8008`, `/primary`) and sends traffic only to the primary. Its members are `pg1` and `pg2`: an internal load balancer can only reach servers in its own network, so a failover to `pg3` in South India is a separate DR step, with clients pointed at `pg3` directly.
 - PostgreSQL is the only database behind a load balancer. The others use driver-side routing.
-- How PostgreSQL fails over (manual promotion or a tool such as Patroni) is decided in the UAT stage.
 
 ## 6. The application: FixIt, a community helpdesk
 
@@ -294,9 +314,7 @@ Privileges are given to roles, and accounts are members of roles, so access is m
 
 | Item | To decide by |
 |---|---|
-| PostgreSQL failover method (manual or Patroni) | UAT stage |
 | Whether Kubernetes is used for the application, or Docker only | Before building the application |
-| Supported Windows Server image for the domain controller | Before the Terraform `windows-vm` module |
 | FixIt notifications: in-app only, or also email to a local test mailbox | Before building FixIt |
 | Where FixIt stores photos: MongoDB (GridFS) or Azure storage | Before building FixIt |
 | Residents' first login: forced password change after the shared initial password | Before building FixIt |
@@ -306,3 +324,5 @@ Privileges are given to roles, and accounts are members of roles, so access is m
 | Neo4j Enterprise licence: the evaluation licence runs for 30 days, so the lab needs another arrangement, or Neo4j Community with no LDAP or Kerberos (recorded as a finding) | Before UAT |
 | Ansible tasks that manage Neo4j users and roles use `bolt://localhost`; a Neo4j cluster needs the cluster-aware address (`neo4j://`) | Before UAT |
 | AD role script tasks always show as "would change" in a dry run; make them dry-run aware | Before UAT |
+| How residents reach FixIt from outside the lab (today only from `mgmt`) | Before UAT |
+| Ansible inventories for the real lab, generated from Terraform's outputs | Before the first Ansible run on the real lab |
