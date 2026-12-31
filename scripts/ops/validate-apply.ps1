@@ -2,6 +2,9 @@
 
 param([string]$Stack = "", [string]$Workspace = "")
 
+# Logging for the menu's detail log, and Invoke-Tool
+. "$PSScriptRoot\..\lib\lab-log.ps1"
+
 $common = "$PSScriptRoot\..\..\terraform\common.tfvars"
 if (-not (Test-Path $common)) { Write-Host "Not found: terraform\common.tfvars. Copy common.tfvars.example and fill it in." -ForegroundColor Red; exit 1 }
 $project = (Select-String -Path $common -Pattern '^\s*project\s*=\s*"(.+)"').Matches[0].Groups[1].Value
@@ -18,10 +21,25 @@ if ($stack -eq "network") {
     $varFile = "network.tfvars"
     $envTag  = (Select-String -Path $varFile -Pattern '^\s*env\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 } else {
-    terraform workspace select $workspace
+    Invoke-Tool terraform workspace select $workspace
     if ($LASTEXITCODE -ne 0) { Write-Host "Workspace not found: $workspace" -ForegroundColor Red; Pop-Location; exit 1 }
     $varFile = "$workspace.tfvars"
     $envTag  = $workspace
+}
+
+# Stop early if the state can't be read or nothing is built
+$what  = if ($workspace) { $workspace } else { $stack }
+$state = terraform state list 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" } }
+if ($LASTEXITCODE -ne 0) {
+    Write-Host ($state -join "`n")
+    Write-Host "Failed at: init. The Terraform state storage is not reachable." -ForegroundColor Red
+    Pop-Location
+    exit 1
+}
+if (-not ($state | Where-Object { $_ })) {
+    Write-Host "Nothing is built in $what yet." -ForegroundColor Red
+    Pop-Location
+    exit 1
 }
 
 $pass = 0
@@ -71,10 +89,7 @@ if ($stack -eq "network") {
     $myIp   = Invoke-RestMethod https://api.ipify.org
     $ruleIp = az network nsg list -g $rg --query "[].securityRules[?name=='admin-access'].sourceAddressPrefix[]" -o tsv
     if ($ruleIp -eq "$myIp/32") { Write-Host "  PASS  $ruleIp" -ForegroundColor Green; $pass++ }
-    else {
-        Write-Host "  FAIL  rule allows $ruleIp, your IP is $myIp" -ForegroundColor Red; $fail++
-        Write-Host "        To fix: powershell -ExecutionPolicy Bypass -File .\scripts\ops\lab-vm.ps1, then choose 2 (Source IP update)" -ForegroundColor Yellow
-    }
+    else { Write-Host "  FAIL  rule allows $ruleIp, your IP is $myIp" -ForegroundColor Red; $fail++ }
 
     Write-Host ""
     Write-Host "Check 5: subnet settings"

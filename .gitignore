@@ -28,3 +28,4 @@ Thumbs.db
 # Local files
 /Steps*
 ansible/data/*.csv
+logs/

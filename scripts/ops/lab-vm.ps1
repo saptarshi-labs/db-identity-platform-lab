@@ -1,5 +1,10 @@
 # Purpose: stop or start lab VMs (Linux or Windows), and update the laptop IP in the access rule.
 
+param([string]$Choice = "")
+
+# Logging for the menu's detail log, and Invoke-Tool
+. "$PSScriptRoot\..\lib\lab-log.ps1"
+
 $stackPath = "$PSScriptRoot\..\..\terraform\stacks\network"
 $common    = "$PSScriptRoot\..\..\terraform\common.tfvars"
 
@@ -9,106 +14,157 @@ if (-not (Test-Path $common)) {
 }
 $project = (Select-String -Path $common -Pattern '^\s*project\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 
-while ($true) {
-    Write-Host ""
-    Write-Host "Stop VM = 0; Start VM = 1; Source IP update = 2; Exit = 3"
-    $choice = Read-Host "Enter your choice"
+# From the menu: run the given choice once, then exit
+$once   = $Choice -ne ""
+$failed = $false
 
-    if ($choice -eq "3") {
+while ($true) {
+    if ($once) { $action = $Choice }
+    else {
+        Write-Host ""
+        Write-Host "Stop VM = 0; Start VM = 1; Source IP update = 2; Exit = 3"
+        $action = Read-Host "Enter your choice"
+    }
+
+    if ($action -eq "3") {
         Write-Host "Exiting."
         break
     }
 
-    if ($choice -eq "0" -or $choice -eq "1") {
+    if ($action -eq "0" -or $action -eq "1") {
         # Pick a resource group
         $groups = @(az group list --query "[?tags.project=='$project'].name" -o tsv)
         if ($groups.Count -eq 0) {
             Write-Host "No resource groups found for project $project." -ForegroundColor Yellow
-            continue
+            $failed = $true
         }
-        Write-Host ""
-        Write-Host "Resource groups:"
-        for ($i = 0; $i -lt $groups.Count; $i++) { Write-Host "  $($i + 1). $($groups[$i])" }
-        $g  = Read-Host "Select a resource group"
-        $rg = $groups[[int]$g - 1]
+        else {
+            Write-Host ""
+            Write-Host "Resource groups:"
+            for ($i = 0; $i -lt $groups.Count; $i++) { Write-Host "  $($i + 1). $($groups[$i])" }
+            $g  = Read-Host "Select a resource group"
+            $rg = $null
+            if ($g -match '^\d+$' -and [int]$g -ge 1 -and [int]$g -le $groups.Count) { $rg = $groups[[int]$g - 1] }
 
-        # Pick the VMs
-        $vmList = @(az vm list -g $rg -d --query "[].{name:name, state:powerState}" -o json | ConvertFrom-Json)
-        if ($vmList.Count -eq 0) {
-            Write-Host "No VMs found in $rg." -ForegroundColor Yellow
-            continue
-        }
-        Write-Host ""
-        Write-Host "VMs in ${rg}:"
-        for ($i = 0; $i -lt $vmList.Count; $i++) { Write-Host "  $($i + 1). $($vmList[$i].name)   ($($vmList[$i].state))" }
-        $pick = Read-Host "Select VMs (numbers separated by commas, or all)"
-
-        if ($pick -eq "all") {
-            $vms = $vmList.name
-        } else {
-            $vms = $pick -split "," | ForEach-Object { $vmList[[int]$_.Trim() - 1].name }
-        }
-
-        foreach ($vm in $vms) {
-            if ($choice -eq "0") {
-                Write-Host "Stopping $vm ..."
-                az vm deallocate -g $rg -n $vm
+            if (-not $rg) {
+                Write-Host "Not a valid number: $g" -ForegroundColor Red
+                $failed = $true
             }
             else {
-                Write-Host "Starting $vm ..."
-                az vm start -g $rg -n $vm
-            }
-            $status = az vm show -g $rg -n $vm -d --query powerState -o tsv
-            Write-Host "$vm : $status"
-        }
-        continue
-    }
+                # Pick the VMs
+                $vmList = @(az vm list -g $rg -d --query "[].{name:name, state:powerState}" -o json | ConvertFrom-Json)
+                if ($vmList.Count -eq 0) {
+                    Write-Host "No VMs found in $rg." -ForegroundColor Yellow
+                    $failed = $true
+                }
+                else {
+                    Write-Host ""
+                    Write-Host "VMs in ${rg}:"
+                    for ($i = 0; $i -lt $vmList.Count; $i++) { Write-Host "  $($i + 1). $($vmList[$i].name)   ($($vmList[$i].state))" }
+                    $pick = Read-Host "Select VMs (numbers separated by commas, or all)"
 
-    if ($choice -eq "2") {
+                    if ($pick -eq "all") {
+                        $vms = $vmList.name
+                    }
+                    else {
+                        $vms = foreach ($n in ($pick -split ",")) {
+                            $n = $n.Trim()
+                            if ($n -match '^\d+$' -and [int]$n -ge 1 -and [int]$n -le $vmList.Count) { $vmList[[int]$n - 1].name }
+                            else { Write-Host "Skipping $n, not in the list." -ForegroundColor Yellow }
+                        }
+                    }
+
+                    if (-not $vms) {
+                        Write-Host "No VMs selected." -ForegroundColor Red
+                        $failed = $true
+                    }
+
+                    foreach ($vm in $vms) {
+                        if ($action -eq "0") {
+                            Write-Host "Stopping $vm ..."
+                            Invoke-Tool az vm deallocate -g $rg -n $vm --output none
+                            if ($LASTEXITCODE -ne 0) { Write-Host "Failed at: stop $vm" -ForegroundColor Red; $failed = $true }
+                        }
+                        else {
+                            Write-Host "Starting $vm ..."
+                            Invoke-Tool az vm start -g $rg -n $vm --output none
+                            if ($LASTEXITCODE -ne 0) { Write-Host "Failed at: start $vm" -ForegroundColor Red; $failed = $true }
+                        }
+                        $status = az vm show -g $rg -n $vm -d --query powerState -o tsv
+                        Write-Host "$vm : $status"
+                    }
+                }
+            }
+        }
+    }
+    elseif ($action -eq "2") {
         $tfvars = "$stackPath\terraform.tfvars"
-        $newIp  = Invoke-RestMethod https://api.ipify.org
+        $newIp  = Invoke-RestMethod https://api.ipify.org -ErrorAction SilentlyContinue
 
-        Push-Location $stackPath
-        $rg = terraform output -raw resource_group_name 2>$null
-        if ($LASTEXITCODE -ne 0 -or -not $rg) {
-            Write-Host "Network is not built yet. Nothing to update." -ForegroundColor Yellow
-            Pop-Location
-            continue
+        if (-not $newIp) {
+            Write-Host "Failed at: get public IP. Check the internet connection." -ForegroundColor Red
+            $failed = $true
         }
+        else {
+            Push-Location $stackPath
 
-        $ruleIp = az network nsg list -g $rg --query "[].securityRules[?name=='admin-access'].sourceAddressPrefix[]" -o tsv
-        $ruleIp = "$ruleIp" -replace "/32", ""
+            # Keep Terraform's error text, to tell "storage unreachable" from "network not built"
+            $out = terraform output -raw resource_group_name 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" } }
+            $rg  = if ($LASTEXITCODE -eq 0) { "$out".Trim() } else { "" }
 
-        if ($newIp -eq $ruleIp) {
-            Set-Content -Path $tfvars -Value "admin_source_ip = `"$newIp`""
-            Write-Host "Public IP unchanged ($newIp). Nothing to update."
-            Pop-Location
-            continue
-        }
-
-        Write-Host "Public IP changed from $ruleIp to $newIp. Updating the access rule."
-        terraform plan "-var-file=$common" "-var-file=network.tfvars" "-var=admin_source_ip=$newIp" "-out=tfplan"
-        if ($LASTEXITCODE -ne 0) {
-            Write-Host "Plan failed. Nothing changed." -ForegroundColor Red
-            Pop-Location
-            continue
-        }
-
-        $ok = Read-Host "Apply this plan? (y/n)"
-        if ($ok -eq "y" -or $ok -eq "yes") {
-            terraform apply tfplan
-            if ($LASTEXITCODE -eq 0) {
-                Set-Content -Path $tfvars -Value "admin_source_ip = `"$newIp`""
-                Write-Host "Access rule and terraform.tfvars updated to $newIp." -ForegroundColor Green
-            } else {
-                Write-Host "Apply failed. terraform.tfvars not changed." -ForegroundColor Red
+            if (-not $rg) {
+                if ("$out" -match 'Failed to load state|no such host') {
+                    Write-Host ($out -join "`n")
+                    Write-Host "Failed at: init. The Terraform state storage is not reachable." -ForegroundColor Red
+                }
+                else {
+                    Write-Host "Network is not built yet. Nothing to update." -ForegroundColor Yellow
+                }
+                $failed = $true
             }
-        } else {
-            Write-Host "Apply skipped. Nothing changed."
+            else {
+                $ruleIp = az network nsg list -g $rg --query "[].securityRules[?name=='admin-access'].sourceAddressPrefix[]" -o tsv
+                $ruleIp = "$ruleIp" -replace "/32", ""
+
+                if ($newIp -eq $ruleIp) {
+                    Set-Content -Path $tfvars -Value "admin_source_ip = `"$newIp`""
+                    Write-Host "Public IP unchanged ($newIp). Nothing to update."
+                }
+                else {
+                    Write-Host "Public IP changed from $ruleIp to $newIp. Updating the access rule."
+                    Invoke-Tool terraform plan -no-color "-var-file=$common" "-var-file=network.tfvars" "-var=admin_source_ip=$newIp" "-out=tfplan"
+                    if ($LASTEXITCODE -ne 0) {
+                        Write-Host "Failed at: plan. Nothing changed." -ForegroundColor Red
+                        $failed = $true
+                    }
+                    else {
+                        $ok = Read-Host "Apply this plan? (y/n)"
+                        if ($ok -eq "y" -or $ok -eq "yes") {
+                            Invoke-Tool terraform apply -no-color tfplan
+                            if ($LASTEXITCODE -eq 0) {
+                                Set-Content -Path $tfvars -Value "admin_source_ip = `"$newIp`""
+                                Write-Host "Access rule and terraform.tfvars updated to $newIp." -ForegroundColor Green
+                            }
+                            else {
+                                Write-Host "Failed at: apply. terraform.tfvars not changed." -ForegroundColor Red
+                                $failed = $true
+                            }
+                        }
+                        else {
+                            Write-Host "Apply skipped. Nothing changed."
+                        }
+                    }
+                }
+            }
+            Pop-Location
         }
-        Pop-Location
-        continue
+    }
+    else {
+        Write-Host "Invalid choice. Enter 0, 1, 2 or 3."
+        if ($once) { $failed = $true }
     }
 
-    Write-Host "Invalid choice. Enter 0, 1, 2 or 3."
+    if ($once) { break }
 }
+
+if ($failed) { exit 1 }

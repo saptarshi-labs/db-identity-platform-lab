@@ -1,5 +1,8 @@
 # Purpose: prepare the laptop: SSH key, laptop IP, shared settings, Azure sign-in, and the subscription Terraform uses.
 
+# Logging for the menu's detail log, and Invoke-Tool
+. "$PSScriptRoot\..\lib\lab-log.ps1"
+
 # 1. SSH key: create a new one or use an existing one
 $keyChoice = Read-Host "SSH key: 1 = create a new one, 2 = use an existing one"
 if ($keyChoice -eq "1") {
@@ -7,6 +10,7 @@ if ($keyChoice -eq "1") {
     New-Item -ItemType Directory -Force "$HOME\.ssh" | Out-Null
     $keyFile = "$HOME\.ssh\$keyName"
     ssh-keygen -t ed25519 -f $keyFile -C $keyName
+    if ($LASTEXITCODE -ne 0) { Write-Host "Failed at: create SSH key" -ForegroundColor Red; exit 1 }
     $pubKey = "$keyFile.pub"
 }
 else {
@@ -25,8 +29,8 @@ else {
 }
 
 if (-not $pubKey -or -not (Test-Path $pubKey)) {
-    Write-Host "Public key not found: $pubKey"
-    exit
+    Write-Host "Public key not found: $pubKey" -ForegroundColor Red
+    exit 1
 }
 
 # Save the public key path for Terraform (environments stack)
@@ -44,7 +48,8 @@ else {
 Write-Host "Public key path saved to terraform\stacks\environments\terraform.tfvars"
 
 # 2. Laptop public IP: allowed to connect to the lab (network stack)
-$myIp       = Invoke-RestMethod https://api.ipify.org
+$myIp = Invoke-RestMethod https://api.ipify.org -ErrorAction SilentlyContinue
+if (-not $myIp) { Write-Host "Failed at: get public IP. Check the internet connection." -ForegroundColor Red; exit 1 }
 $netTfvars  = "$PSScriptRoot\..\..\terraform\stacks\network\terraform.tfvars"
 $ipLine     = "admin_source_ip = `"$myIp`""
 if (Test-Path $netTfvars) {
@@ -92,21 +97,25 @@ if (-not $project) { $project = $oldProject }
 Set-Content -Path $common -Value @("name_prefix = `"$prefix`"", "project     = `"$project`"")
 Write-Host "Name prefix $prefix and project $project saved to terraform\common.tfvars"
 
-# 4. Azure sign-in
-az account show -o none 2>$null
+# 4. Azure sign-in (error captured, not shown, so the log stays clean)
+$null = az account show -o none 2>&1
 if ($LASTEXITCODE -eq 0) {
     Write-Host "Already signed in to Azure."
 }
 else {
-    az login -o none
+    Invoke-Tool az login -o none
+    if ($LASTEXITCODE -ne 0) { Write-Host "Failed at: Azure sign-in" -ForegroundColor Red; exit 1 }
 }
 
 # 5. Subscription
 Write-Host ""
 Write-Host "Your subscriptions:"
-az account list --query "[].name" -o tsv
+Invoke-Tool az account list --query "[].name" -o tsv
 $sub = Read-Host "Subscription name to use (press Enter to keep the current one)"
-if ($sub) { az account set --subscription "$sub" }
+if ($sub) {
+    Invoke-Tool az account set --subscription "$sub"
+    if ($LASTEXITCODE -ne 0) { Write-Host "Failed at: subscription not found: $sub" -ForegroundColor Red; exit 1 }
+}
 $current = az account show --query name -o tsv
 Write-Host "Using subscription: $current"
 

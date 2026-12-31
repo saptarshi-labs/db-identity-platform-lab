@@ -2,13 +2,16 @@
 
 param([string]$Stack = "", [string]$Workspace = "")
 
+# Logging for the menu's detail log, and Invoke-Tool
+. "$PSScriptRoot\..\lib\lab-log.ps1"
+
 $common = "$PSScriptRoot\..\..\terraform\common.tfvars"
 if (-not (Test-Path $common)) { Write-Host "Not found: terraform\common.tfvars. Run setup-workstation.ps1 first." -ForegroundColor Red; exit 1 }
 $project = (Select-String -Path $common -Pattern '^\s*project\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 $prefix  = (Select-String -Path $common -Pattern '^\s*name_prefix\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 
 if (-not $Stack) { $Stack = Read-Host "Stack (network or environments)" }
-if ($Stack -eq "environments" -and -not $Workspace) { $Workspace = Read-Host "Workspace (pipeline, dev or uat)" }
+if ($Stack -eq "environments" -and -not $Workspace) { $Workspace = Read-Host "Workspace (pipeline, identity, dev or uat)" }
 
 $stackPath = "$PSScriptRoot\..\..\terraform\stacks\$stack"
 if (-not (Test-Path $stackPath)) { Write-Host "Stack folder not found: $stackPath" -ForegroundColor Red; exit 1 }
@@ -18,7 +21,7 @@ if ($stack -eq "network") {
     $envTag = (Select-String -Path "network.tfvars" -Pattern '^\s*env\s*=\s*"(.+)"').Matches[0].Groups[1].Value
     $rg     = "$prefix-rg-lab"
 } else {
-    terraform workspace select $workspace
+    Invoke-Tool terraform workspace select $workspace
     if ($LASTEXITCODE -ne 0) { Write-Host "Workspace not found: $workspace" -ForegroundColor Red; Pop-Location; exit 1 }
     $envTag = $workspace
 }
@@ -28,10 +31,17 @@ $fail = 0
 
 Write-Host ""
 Write-Host "Check 1: Terraform state is empty"
-$state = terraform state list
-if (-not $state) { Write-Host "  PASS  nothing tracked" -ForegroundColor Green; $pass++ }
+$state = terraform state list 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" } }
+if ($LASTEXITCODE -ne 0) {
+    Write-Host ($state -join "`n")
+    Write-Host "Failed at: init. The Terraform state storage is not reachable." -ForegroundColor Red
+    Pop-Location
+    exit 1
+}
+$state = @($state | Where-Object { $_ })
+if ($state.Count -eq 0) { Write-Host "  PASS  nothing tracked" -ForegroundColor Green; $pass++ }
 else {
-    Write-Host "  FAIL  Terraform still tracks $(@($state).Count) resources, run terraform destroy again" -ForegroundColor Red
+    Write-Host "  FAIL  Terraform still tracks $($state.Count) resources, run terraform destroy again" -ForegroundColor Red
     Pop-Location
     exit 1
 }
@@ -74,7 +84,7 @@ if ($fail -gt 0) {
             Write-Host "Cleanup will delete resource group $rg and everything in it."
             $answer = Read-Host "Type delete to continue"
             if ($answer -eq "delete") {
-                az group delete -n $rg --yes
+                Invoke-Tool az group delete -n $rg --yes
                 Write-Host "Resource group exists: $(az group exists -n $rg)"
             } else { Write-Host "Cleanup skipped." }
         }
@@ -84,7 +94,7 @@ if ($fail -gt 0) {
         if ($answer -eq "delete") {
             foreach ($id in $leftovers) {
                 Write-Host "Deleting $id"
-                az resource delete --ids $id
+                Invoke-Tool az resource delete --ids $id
             }
             Write-Host "Done. Run this script again to confirm."
         } else { Write-Host "Cleanup skipped." }
@@ -108,7 +118,7 @@ if ($stack -eq "network" -and (az group exists -n NetworkWatcherRG) -eq "true") 
     } until ($answer -eq "1" -or $answer -eq "0")
     if ($answer -eq "1") {
         Write-Host "Deleting NetworkWatcherRG..."
-        az group delete -n NetworkWatcherRG --yes
+        Invoke-Tool az group delete -n NetworkWatcherRG --yes
         if ((az group exists -n NetworkWatcherRG) -eq "false") { Write-Host "NetworkWatcherRG deleted." -ForegroundColor Green }
         else { Write-Host "NetworkWatcherRG could not be deleted." -ForegroundColor Red }
     } else {

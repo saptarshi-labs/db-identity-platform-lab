@@ -78,7 +78,7 @@ Rules are set in `network.tfvars`, through `inbound_rules`.
 **DNS, in two phases:**
 
 1. **Build:** the VNets use Azure DNS, so first-boot scripts can reach package repositories.
-2. **Join:** after the domain controller is set up, the VNets' DNS server is set to the domain controller's static IP (`dns_servers` for each region in `network.tfvars`, then the network is built again). The domain controller answers for the lab domain and forwards everything else to Azure DNS.
+2. **Join:** after the domain controller is set up, the VNets' DNS server is set to the domain controller's static IP (`dns_servers` for each region in `network.tfvars`, then the network is built again). The domain controller answers for the lab domain and forwards everything else to Azure DNS. Rebuilding the network rewrites `network.tfvars`, so the DR answer must be the same as at the first build, or the DR region is removed.
 
 ## 4. Servers
 
@@ -105,8 +105,6 @@ Rules are set in `network.tfvars`, through `inbound_rules`.
 
 **UAT:** each database runs as a 3-node cluster:
 
-| Database | Node 1 | Node 2 | Node 3 | How clients connect |
-|---|---|---|---|---|
 | Database | Node 1 (zone 1) | Node 2 (zone 2) | Node 3 (South India) | How clients connect |
 |---|---|---|---|---|
 | MongoDB 7.0 Enterprise | `mongo1`, 10.20.5.11 | `mongo2`, 10.20.5.12 | `mongo3`, 10.21.1.11 | Driver connects to the replica set and follows the primary |
@@ -298,7 +296,37 @@ At onboarding, the application uses `fixit_setup` to create the society's databa
 
 Privileges are given to roles, and accounts are members of roles, so access is managed by membership rather than by granting to each account.
 
-## 9. Phases and later stages
+## 9. Running the lab
+
+Everything on the laptop runs from one menu, `scripts\lab-menu.ps1`. It runs the right script with the right values, so nobody types a script name, a stack or a workspace. Each option is described in `docs/setup-guide.html`.
+
+| Group | Options |
+|---|---|
+| Setup | 1 set up the workstation, 2 create the state storage, 3 check the state storage |
+| Build | 4 network, 5 Pipeline VM, 6 domain controller, 7 Dev server, 8 UAT, 9 DNS to the domain controller |
+| Day to day | 10 start VMs, 11 stop VMs, 12 fix my IP, 13 check a build |
+| Remove | 14 an environment, 15 the network, 16 check a removal, 17 the state storage |
+
+**Scripts behind the menu:**
+
+| Script | Does |
+|---|---|
+| `setup-workstation.ps1` | SSH key, laptop IP, name prefix, Azure sign-in and subscription |
+| `create-tfstate.ps1`, `validate-tfstate.ps1`, `delete-tfstate.ps1` | The storage account that holds Terraform's state |
+| `set-lab-config.ps1` | Asks the settings and writes the `.tfvars` files |
+| `lab-deploy.ps1` | Terraform init, plan and apply (or destroy) for one stack or workspace, then the checks |
+| `validate-apply.ps1`, `validate-destroy.ps1` | Checks after a build or a removal |
+| `lab-vm.ps1` | Starts or stops VMs, and updates the laptop IP in the access rule |
+| `lib\lab-log.ps1` | Shared logging, loaded by every script |
+
+**Logs,** kept in `logs\` and never committed:
+
+- `lab-menu-<date>.log`: one line for each choice, start and result. A result line names the fix and the detail log.
+- `<date>_<time>_<step>.log`: everything shown on screen during one run, including the questions and answers, Terraform and Azure CLI output, and check results. Passwords appear as `(hidden)`.
+
+**When a step fails,** the script stops with a `Failed at:` line and exit code 1. The menu reads that run's detail log, matches the error against a list of known causes, and shows one fix with the option to choose next. If the same step fails the same way again, it asks for the detail log to be looked at.
+
+## 10. Phases and later stages
 
 | Stage | Summary |
 |---|---|
@@ -310,7 +338,7 @@ Privileges are given to roles, and accounts are members of roles, so access is m
 | DR and restore drills | Failover to South India, and restores from backup |
 | Data masking | Masked copies of resident contact details for non-production use |
 
-## 10. Open items
+## 11. Open items
 
 | Item | To decide by |
 |---|---|
@@ -326,3 +354,4 @@ Privileges are given to roles, and accounts are members of roles, so access is m
 | AD role script tasks always show as "would change" in a dry run; make them dry-run aware | Before UAT |
 | How residents reach FixIt from outside the lab (today only from `mgmt`) | Before UAT |
 | Ansible inventories for the real lab, generated from Terraform's outputs | Before the first Ansible run on the real lab |
+| Ansible options in the menu: a "Configure" group that runs playbooks on the Pipeline VM over SSH, with the vault password typed at Ansible's own prompt | Before the first Ansible run on the real lab |
