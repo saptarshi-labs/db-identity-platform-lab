@@ -26,5 +26,11 @@ if ($env:LAB_DETAIL_LOG) {
 # Run a tool through PowerShell, so its output also lands in the log
 function Invoke-Tool {
     $exe, $rest = $args
+    # Read the tool's output as UTF-8, so line characters show properly
+    $oldEncoding = [Console]::OutputEncoding
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
     & $exe @rest 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" } } | Out-Host
+    $code = $LASTEXITCODE
+    [Console]::OutputEncoding = $oldEncoding
+    $global:LASTEXITCODE = $code
 }

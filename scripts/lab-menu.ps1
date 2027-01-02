@@ -59,16 +59,16 @@ $steps = @(
     [pscustomobject]@{ Key = "12"; Group = "Day to day"; Name = "Fix my IP"; Script = $vm; Args = @("-Choice", "2")
         Answers = @("Apply this plan?: y") }
     [pscustomobject]@{ Key = "13"; Group = "Day to day"; Name = "Check a build"; Script = $check; Args = @()
-        Answers = @("Stack: network or environments", "Workspace: the one to check") }
+        Answers = @("Stack: 1 = network, 2 = environments", "Workspace: 1 = pipeline, 2 = identity, 3 = dev, 4 = uat") }
 
     [pscustomobject]@{ Key = "14"; Group = "Remove"; Name = "Remove an environment"; Script = $deploy; Args = @("-Action", "2", "-Stack", "environments")
-        Answers = @("Workspace: in order uat, dev, identity, pipeline",
+        Answers = @("Workspace: 1 = pipeline, 2 = identity, 3 = dev, 4 = uat. Remove in order: 4, 3, 2, 1",
                     "Windows admin password (identity only): same as when built",
                     "Type yes to delete these: yes", "Leftovers found: delete") }
     [pscustomobject]@{ Key = "15"; Group = "Remove"; Name = "Remove the network"; Script = $deploy; Args = @("-Action", "2", "-Stack", "network")
         Answers = @("Type yes to delete these: yes", "Leftovers found: delete", "Delete NetworkWatcherRG?: 0 keep or 1 delete") }
     [pscustomobject]@{ Key = "16"; Group = "Remove"; Name = "Check a removal"; Script = $gone; Args = @()
-        Answers = @("Stack: network or environments", "Workspace: the one you removed",
+        Answers = @("Stack: 1 = network, 2 = environments", "Workspace: 1 = pipeline, 2 = identity, 3 = dev, 4 = uat (the one you removed)",
                     "Leftovers found: delete, then choose 16 again to confirm") }
     [pscustomobject]@{ Key = "17"; Group = "Remove"; Name = "Remove the state storage"; Script = "scripts\setup\delete-tfstate.ps1"; Args = @()
         Answers = @("Resource group: Enter", "Type delete to continue: delete") }
@@ -90,7 +90,7 @@ $rules = @(
     @{ P = 'Not a valid number|No VMs selected';                  H = 'That number was not in the list. Choose {N} again and pick from the list.' }
     @{ P = 'Failed at: (stop|start) ';                            H = 'Azure could not stop or start a VM. Wait 2 minutes, then choose {N} again.' }
     @{ P = 'Storage account .+ not found in';                     H = 'The state storage does not exist, or the name is wrong. Choose 2 to create it, then 3.' }
-    @{ P = 'Resource group .+ not found';                         H = 'That resource group does not exist, so there is nothing to delete.' }
+    @{ P = 'Resource group [\w-]+ not found\.';                       H = 'That resource group does not exist, so there is nothing to delete.' }
     @{ P = 'Failed at: init';                                     H = 'Terraform could not reach the state storage. Choose 2, then 3, then {N} again.' }
     @{ P = 'Passwords do not match';                              H = 'The two passwords were different. Choose {N} again and type the same password twice.' }
     @{ P = 'PasswordNotComplex|password .*(complex|requirement)'; H = 'Azure rejected the password. Use 12 or more characters with three of: capitals, small letters, numbers, symbols. Choose {N} again.' }
@@ -101,8 +101,8 @@ $rules = @(
     @{ P = 'tfvars not found';                                    H = 'The settings file is missing. Choose {N} again and answer the settings questions.' }
     @{ P = 'no file exists at[\s\S]*ansible_lab\.pub';            H = 'The Pipeline VM''s Ansible key is not on the laptop yet. Build the Pipeline VM first (5), it copies the key.' }
     @{ P = 'Invalid index[\s\S]{0,400}uat-db-dr|uat-db-dr[\s\S]{0,200}not found';                                       H = 'DR nodes were chosen, but the network has no DR region. Choose 4, type new, answer y to DR, then {N} again.' }
-    @{ P = 'Failed at: plan[\s\S]*not found|ResourceGroupNotFound'; H = 'The network is not built. Choose 4 first, then {N} again.' }
-    @{ P = 'already exists';                                      H = 'Azure has a resource Terraform did not record. Delete it in Azure (its name is in the error), then choose {N} again.' }
+    @{ P = 'not found[\s\S]*Failed at: plan|ResourceGroupNotFound'; H = 'The network is not built. Choose 4 first, then {N} again.' }
+    @{ P = 'already exists - to be managed via Terraform';                                    H = 'Azure has a resource Terraform did not record. Delete it in Azure (its name is in the error), then choose {N} again.' }
     @{ P = 'FAIL\s+rule allows';                                  H = 'Your public IP changed. Choose 12, then 13 to check again.' }
     @{ P = 'Failed at: first-boot setup|Failed at: copy Ansible key|Connection timed out|Permission denied \(publickey\)'; H = 'Could not reach the Pipeline VM over SSH. Your IP may have changed. Choose 12, then {N} again.' }
     @{ P = 'FAIL\s+\S+ is VM (deallocated|stopped)';              H = 'A VM is stopped. Choose 10 to start it, then 13.' }
@@ -110,7 +110,9 @@ $rules = @(
     @{ P = 'FAIL\s+\S+: ';                                        H = 'First-boot setup is still running. Wait 5 minutes, then choose 13.' }
     @{ P = 'Terraform still tracks';                              H = 'Terraform still tracks resources. Choose the remove option again.' }
     @{ P = 'FAIL\s+still exists';                                 H = 'Some resources were left behind. Choose 16 and type delete to clean them up.' }
-    @{ P = 'FAIL\s+differences found';                            H = 'Azure no longer matches the code. Build it again with its option to bring it back in line.' }
+    @{ P = 'admin_password,admin_username. must be specified';    H = 'The Windows admin password was not given. Choose {N} again and type it when asked.' }
+    @{ P = 'FAIL\s+terraform plan returned an error';             H = 'Terraform plan hit an error during check 1. The red error above it says why.' }
+    @{ P = 'FAIL\s+differences found';                           H = 'Azure no longer matches the code. Build it again with its option to bring it back in line.' }
     @{ P = 'Failed at: checks';                                   H = 'The build ran but a check failed. The FAIL line in the detail log says which one.' }
 )
 
@@ -194,6 +196,11 @@ while ($true) {
         Write-Log "Finished OK: $($step.Name), $mins min.$detailNote"
         $lastFail.Remove($step.Key)
     }
+    elseif ($code -eq 2) {
+        # Exit code 2: you answered no at a confirm question
+        Write-Host "$($step.Name): stopped by you, nothing changed." -ForegroundColor Yellow
+        Write-Log "Stopped: $($step.Name), nothing changed, $mins min.$detailNote"
+    }
     else {
         Write-Host "$($step.Name): failed (exit code $code)." -ForegroundColor Red
 
@@ -209,6 +216,7 @@ while ($true) {
                 }
             }
             if (-not $reason -and $text -match 'Failed at: (.+)') { $reason = "Stopped at: $($Matches[1].Trim()). The error just above it in the detail log is the cause." }
+            if (-not $reason) { $reason = "No known cause found. Read the red error above, or the detail log." }
         }
         if (-not $reason) { $reason = "Read the red error above. This script does not write a detail log yet." }
 

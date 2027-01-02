@@ -10,13 +10,23 @@ if (-not (Test-Path $common)) { Write-Host "Not found: terraform\common.tfvars. 
 $project = (Select-String -Path $common -Pattern '^\s*project\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 $prefix  = (Select-String -Path $common -Pattern '^\s*name_prefix\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 
-if (-not $Stack) { $Stack = Read-Host "Stack (network or environments)" }
-if ($Stack -eq "environments" -and -not $Workspace) { $Workspace = Read-Host "Workspace (pipeline, identity, dev or uat)" }
+# Pick the stack and workspace by number
+if (-not $Stack) {
+    $pick  = Read-Host "Stack: 1 = network, 2 = environments"
+    $Stack = @{ "1" = "network"; "2" = "environments" }[$pick]
+    if (-not $Stack) { Write-Host "Not a valid number: $pick" -ForegroundColor Red; exit 1 }
+}
+if ($Stack -eq "environments" -and -not $Workspace) {
+    $pick      = Read-Host "Workspace: 1 = pipeline, 2 = identity, 3 = dev, 4 = uat"
+    $Workspace = @{ "1" = "pipeline"; "2" = "identity"; "3" = "dev"; "4" = "uat" }[$pick]
+    if (-not $Workspace) { Write-Host "Not a valid number: $pick" -ForegroundColor Red; exit 1 }
+}
 
 $stackPath = "$PSScriptRoot\..\..\terraform\stacks\$stack"
 if (-not (Test-Path $stackPath)) { Write-Host "Stack folder not found: $stackPath" -ForegroundColor Red; exit 1 }
 Push-Location $stackPath
 
+$setPw = $false
 if ($stack -eq "network") {
     $varFile = "network.tfvars"
     $envTag  = (Select-String -Path $varFile -Pattern '^\s*env\s*=\s*"(.+)"').Matches[0].Groups[1].Value
@@ -25,6 +35,16 @@ if ($stack -eq "network") {
     if ($LASTEXITCODE -ne 0) { Write-Host "Workspace not found: $workspace" -ForegroundColor Red; Pop-Location; exit 1 }
     $varFile = "$workspace.tfvars"
     $envTag  = $workspace
+
+    # Windows VMs: check 1 needs the admin password; asked only when this runs on its own
+    $hasWindows = (Select-String -Path $varFile -Pattern '^\s*windows_vms\s*=') -and
+                  -not (Select-String -Path $varFile -Pattern '^\s*windows_vms\s*=\s*\{\s*\}')
+    if ($hasWindows -and -not $env:TF_VAR_windows_admin_password) {
+        Write-Host "This workspace has Windows VMs. Check 1 needs the Windows admin password."
+        $p = Read-Host "Password" -AsSecureString
+        $env:TF_VAR_windows_admin_password = [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($p))
+        $setPw = $true
+    }
 }
 
 # Stop early if the state can't be read or nothing is built
@@ -33,11 +53,13 @@ $state = terraform state list 2>&1 | ForEach-Object { if ($_ -is [System.Managem
 if ($LASTEXITCODE -ne 0) {
     Write-Host ($state -join "`n")
     Write-Host "Failed at: init. The Terraform state storage is not reachable." -ForegroundColor Red
+    if ($setPw) { Remove-Item Env:TF_VAR_windows_admin_password }
     Pop-Location
     exit 1
 }
 if (-not ($state | Where-Object { $_ })) {
     Write-Host "Nothing is built in $what yet." -ForegroundColor Red
+    if ($setPw) { Remove-Item Env:TF_VAR_windows_admin_password }
     Pop-Location
     exit 1
 }
@@ -51,6 +73,9 @@ terraform plan "-var-file=$common" "-var-file=$varFile" -detailed-exitcode -inpu
 if ($LASTEXITCODE -eq 0) { Write-Host "  PASS  no differences" -ForegroundColor Green; $pass++ }
 elseif ($LASTEXITCODE -eq 2) { Write-Host "  FAIL  differences found, run terraform plan to see them" -ForegroundColor Red; $fail++ }
 else { Write-Host "  FAIL  terraform plan returned an error" -ForegroundColor Red; $fail++ }
+
+# Password no longer needed
+if ($setPw) { Remove-Item Env:TF_VAR_windows_admin_password }
 
 Write-Host ""
 Write-Host "Check 2: nothing in Azure outside Terraform"

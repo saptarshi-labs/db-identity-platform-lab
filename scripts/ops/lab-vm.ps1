@@ -15,8 +15,9 @@ if (-not (Test-Path $common)) {
 $project = (Select-String -Path $common -Pattern '^\s*project\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 
 # From the menu: run the given choice once, then exit
-$once   = $Choice -ne ""
-$failed = $false
+$once    = $Choice -ne ""
+$failed  = $false
+$skipped = $false
 
 while ($true) {
     if ($once) { $action = $Choice }
@@ -51,8 +52,10 @@ while ($true) {
                 $failed = $true
             }
             else {
-                # Pick the VMs
-                $vmList = @(az vm list -g $rg -d --query "[].{name:name, state:powerState}" -o json | ConvertFrom-Json)
+                # Pick the VMs (convert first, then make the list, so each VM is its own entry)
+                $json   = az vm list -g $rg -d --query "[].{name:name, state:powerState}" -o json | Out-String
+                $parsed = ConvertFrom-Json $json
+                $vmList = @($parsed)
                 if ($vmList.Count -eq 0) {
                     Write-Host "No VMs found in $rg." -ForegroundColor Yellow
                     $failed = $true
@@ -64,7 +67,7 @@ while ($true) {
                     $pick = Read-Host "Select VMs (numbers separated by commas, or all)"
 
                     if ($pick -eq "all") {
-                        $vms = $vmList.name
+                        $vms = $vmList | ForEach-Object { $_.name }
                     }
                     else {
                         $vms = foreach ($n in ($pick -split ",")) {
@@ -151,7 +154,8 @@ while ($true) {
                             }
                         }
                         else {
-                            Write-Host "Apply skipped. Nothing changed."
+                            Write-Host "Apply skipped. Nothing changed." -ForegroundColor Yellow
+                            $skipped = $true
                         }
                     }
                 }
@@ -167,4 +171,6 @@ while ($true) {
     if ($once) { break }
 }
 
+# 1 = something failed, 2 = you answered no, nothing changed
 if ($failed) { exit 1 }
+if ($skipped) { exit 2 }

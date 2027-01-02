@@ -10,8 +10,17 @@ if (-not (Test-Path $common)) { Write-Host "Not found: terraform\common.tfvars. 
 $project = (Select-String -Path $common -Pattern '^\s*project\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 $prefix  = (Select-String -Path $common -Pattern '^\s*name_prefix\s*=\s*"(.+)"').Matches[0].Groups[1].Value
 
-if (-not $Stack) { $Stack = Read-Host "Stack (network or environments)" }
-if ($Stack -eq "environments" -and -not $Workspace) { $Workspace = Read-Host "Workspace (pipeline, identity, dev or uat)" }
+# Pick the stack and workspace by number
+if (-not $Stack) {
+    $pick  = Read-Host "Stack: 1 = network, 2 = environments"
+    $Stack = @{ "1" = "network"; "2" = "environments" }[$pick]
+    if (-not $Stack) { Write-Host "Not a valid number: $pick" -ForegroundColor Red; exit 1 }
+}
+if ($Stack -eq "environments" -and -not $Workspace) {
+    $pick      = Read-Host "Workspace: 1 = pipeline, 2 = identity, 3 = dev, 4 = uat"
+    $Workspace = @{ "1" = "pipeline"; "2" = "identity"; "3" = "dev"; "4" = "uat" }[$pick]
+    if (-not $Workspace) { Write-Host "Not a valid number: $pick" -ForegroundColor Red; exit 1 }
+}
 
 $stackPath = "$PSScriptRoot\..\..\terraform\stacks\$stack"
 if (-not (Test-Path $stackPath)) { Write-Host "Stack folder not found: $stackPath" -ForegroundColor Red; exit 1 }

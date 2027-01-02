@@ -21,8 +21,8 @@ if ($lock) {
     # Storage created by create-tfstate.ps1: delete the whole group
     $answer = Read-Host "This deletes $rg and all Terraform state in it. Type delete to continue"
     if ($answer -ne "delete") {
-        Write-Host "Cancelled. Nothing was deleted."
-        exit
+        Write-Host "Cancelled. Nothing was deleted." -ForegroundColor Yellow
+        exit 2
     }
 
     # Remove the delete lock first, otherwise Azure refuses to delete the group
@@ -54,8 +54,8 @@ else {
     $files | ForEach-Object { Write-Host "  $_" }
     $answer = Read-Host "Type delete to remove these files"
     if ($answer -ne "delete") {
-        Write-Host "Cancelled. Nothing was deleted."
-        exit
+        Write-Host "Cancelled. Nothing was deleted." -ForegroundColor Yellow
+        exit 2
     }
 
     foreach ($f in $files) {
